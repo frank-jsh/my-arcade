@@ -4,17 +4,27 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>내 작품 포트폴리오</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;600;700&family=Space+Mono:wght@700&display=swap">
 <link rel="stylesheet" href="site.css">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 
-<!-- 공통 메뉴 -->
-<nav class="site-nav">
+<!-- 공통 메뉴 (이 페이지에서만 style.css로 네온 색을 덧씌움) -->
+<nav class="site-nav" aria-label="주 메뉴">
   <div class="nav-inner">
-    <a class="logo" href="#top">🌱 홍길동의 작품실</a>
+    <a class="logo" href="#top">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M12 21V11"/>
+        <path d="M12 11C12 7 15 4 19 4C19 8 16 11 12 11Z" fill="currentColor" fill-opacity=".25"/>
+        <path d="M12 14C12 10.5 9 8 5 8C5 11.5 8 14 12 14Z" fill="currentColor" fill-opacity=".25"/>
+      </svg>
+      정승훈의 작품실
+    </a>
     <ul>
-      <li><a href="#about">소개</a></li>
+      <li><a href="#about" class="current">소개</a></li>
       <li><a href="#works">작품</a></li>
       <li><a href="#guestbook">방명록</a></li>
     </ul>
@@ -24,84 +34,92 @@
 <!-- 소개 -->
 <header id="about">
   <div class="wrap hello" id="top">
-    <div class="avatar">🌱</div>
-    <div>
-      <div class="eyebrow">홍길동 · 직장인 · AI 자동화 학습 중</div>
+    <div class="avatar" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M12 21V11"/>
+        <path d="M12 11C12 7 15 4 19 4C19 8 16 11 12 11Z" fill="currentColor" fill-opacity=".25"/>
+        <path d="M12 14C12 10.5 9 8 5 8C5 11.5 8 14 12 14Z" fill="currentColor" fill-opacity=".25"/>
+      </svg>
+    </div>
+    <div class="hello-text">
+      <div class="hello-top">
+        <div class="eyebrow">정승훈 · 직장인 · AI 자동화 학습 중</div>
+        <div class="status"><span class="dot" aria-hidden="true"></span>ARCADE OPEN · 03 WORKS</div>
+      </div>
       <h1>코드는 몰라도 괜찮아요,<br>AI와 함께 만들어 봤어요.</h1>
       <p>Claude Code와 대화하며 브라우저에서 바로 돌아가는 게임과 3D 공간을 만들었어요.
         아래 카드를 누르면 작품이 열려요. 구경하고 방명록에 한마디 남겨 주세요!</p>
-      <div class="tags">
-        <span>⚙️ 업무 자동화</span><span>💬 프롬프트 활용</span><span>📚 비개발자의 AI 학습</span>
+      <div class="hello-bottom">
+        <div class="tags">
+          <span>업무 자동화</span><span>프롬프트 활용</span><span>비개발자의 AI 학습</span>
+        </div>
+        <a class="btn-primary" href="#works">작품 바로 플레이 <span aria-hidden="true">↓</span></a>
       </div>
     </div>
   </div>
 </header>
 
+<main>
 <!-- 작품 카드 -->
 <section id="works">
   <div class="wrap">
-    <h2>작품</h2>
-    <p class="section-sub">HTML 파일 하나로 만든 작품 3개</p>
+    <div class="section-head">
+      <div>
+        <h2>작품</h2>
+        <p class="section-sub">HTML 파일 하나로 만든 작품 3개</p>
+      </div>
+      <span class="marquee" aria-hidden="true">INSERT COIN · SELECT GAME</span>
+    </div>
 
     <div class="cards">
-      <a class="card" href="my-arcade/game.html">
-        <div class="thumb t-game" aria-hidden="true">
-          <span class="balloon" style="left:14%;top:22px;background:#ff6b6b"></span>
-          <span class="balloon" style="left:32%;top:14px;background:#ffc93c;animation-delay:.3s"></span>
-          <span class="balloon" style="left:50%;top:26px;background:#6bcBff;animation-delay:.6s"></span>
-          <span class="balloon" style="left:68%;top:12px;background:#a78bfa;animation-delay:.9s"></span>
-          <span class="balloon" style="left:84%;top:24px;background:#4ade80;animation-delay:1.2s"></span>
-          <span class="ball"></span>
-          <span class="racket"></span>
+      <a class="card pink" href="my-arcade/game.html">
+        <div class="thumb">
+          <img src="images/thumb-tennis.jpg" alt="" width="688" height="384">
+          <span class="kind">2D 게임</span>
         </div>
         <div class="card-body">
-          <span class="kind">2D 게임</span>
-          <h3>테니스 풍선 팡</h3>
-          <p>테니스 라켓으로 공을 쳐서 풍선을 모두 터트리는 게임이에요. 3스테이지, 스테이지마다 3분 제한, 최고 점수 저장까지 넣었어요.</p>
-          <div class="keys"><kbd>←</kbd> <kbd>→</kbd> 이동 · <kbd>Space</kbd> 서브·강타 · <kbd>P</kbd> 일시정지</div>
-          <span class="go">플레이하기 →</span>
+          <div>
+            <div class="card-title"><h3>테니스 풍선 팡</h3><span class="num" aria-hidden="true">01</span></div>
+            <p>테니스 라켓으로 공을 쳐서 풍선을 모두 터트리는 게임이에요. 3스테이지, 스테이지마다 3분 제한, 최고 점수 저장까지 넣었어요.</p>
+          </div>
+          <div class="card-foot">
+            <div class="keys"><span class="k"><kbd>←</kbd><kbd>→</kbd> 이동</span><span class="k"><kbd>Space</kbd> 서브·강타</span><span class="k"><kbd>P</kbd> 일시정지</span></div>
+            <span class="go">플레이하기 →</span>
+          </div>
         </div>
       </a>
 
-      <a class="card" href="my-arcade/home-3d.html">
-        <div class="thumb t-home" aria-hidden="true">
-          <div class="plan">
-            <i style="left:0;top:0;width:45%;height:60%;background:#e7d8c0"></i>
-            <i style="left:45%;top:0;width:55%;height:40%;background:#d8e6ee"></i>
-            <i style="left:45%;top:40%;width:30%;height:60%;background:#eadfcf"></i>
-            <i style="left:0;top:60%;width:45%;height:40%;background:#dfe9d6"></i>
-          </div>
+      <a class="card yellow" href="my-arcade/home-3d.html">
+        <div class="thumb">
+          <img src="images/thumb-home.jpg" alt="" width="688" height="384">
+          <span class="kind">3D 공간</span>
         </div>
         <div class="card-body">
-          <span class="kind">3D 공간</span>
-          <h3>우리 집 3D 투어</h3>
-          <p>우리 집 구조를 3D로 옮겨 놓은 집 구경이에요. 방 이름을 누르면 그 방으로 카메라가 이동해요.</p>
-          <div class="keys">🖱️ 드래그로 회전·이동 · 👆 방 클릭으로 이동</div>
-          <span class="go">둘러보기 →</span>
+          <div>
+            <div class="card-title"><h3>우리 집 3D 투어</h3><span class="num" aria-hidden="true">02</span></div>
+            <p>우리 집 구조를 3D로 옮겨 놓은 집 구경이에요. 방 이름을 누르면 그 방으로 카메라가 이동해요.</p>
+          </div>
+          <div class="card-foot">
+            <div class="keys"><span class="k"><kbd>드래그</kbd> 회전·이동</span><span class="k"><kbd>방 클릭</kbd> 그 방으로 이동</span></div>
+            <span class="go">둘러보기 →</span>
+          </div>
         </div>
       </a>
 
       <a class="card" href="3d실습/world.html">
-        <div class="thumb t-world" aria-hidden="true">
-          <span class="bld" style="left:4%;width:22%;height:120px"></span>
-          <span class="bld" style="left:30%;width:16%;height:80px"></span>
-          <span class="bld" style="left:50%;width:20%;height:140px"></span>
-          <span class="bld" style="left:74%;width:22%;height:100px"></span>
-          <span class="sign" style="left:10%;top:60px;background:#ff3d7f"></span>
-          <span class="sign" style="left:56%;top:40px;background:#3de0ff"></span>
-          <span class="sign" style="left:80%;top:82px;background:#ffd23d"></span>
-          <svg class="web" viewBox="0 0 300 168" preserveAspectRatio="none">
-            <path d="M210 28 L150 110" stroke="#fff" stroke-width="1.5" opacity=".8"/>
-            <circle cx="150" cy="114" r="6" fill="#e23b3b"/>
-            <circle cx="150" cy="114" r="2.4" fill="#2a5bd7"/>
-          </svg>
+        <div class="thumb">
+          <img src="images/thumb-webswing.jpg" alt="" width="688" height="384">
+          <span class="kind">3D 게임</span>
         </div>
         <div class="card-body">
-          <span class="kind">3D 게임</span>
-          <h3>웹스윙 히어로 — 타임스퀘어</h3>
-          <p>밤의 빌딩 숲에서 거미줄을 걸고 스윙하며 파란 링 6개를 통과하는 3인칭 3D 미니 게임이에요.</p>
-          <div class="keys"><kbd>←</kbd> <kbd>→</kbd> 방향 · <kbd>Shift</kbd> 거미줄 · <kbd>R</kbd> 처음으로</div>
-          <span class="go">플레이하기 →</span>
+          <div>
+            <div class="card-title"><h3>웹스윙 히어로 — 타임스퀘어</h3><span class="num" aria-hidden="true">03</span></div>
+            <p>밤의 빌딩 숲에서 거미줄을 걸고 스윙하며 파란 링 6개를 통과하는 3인칭 3D 미니 게임이에요.</p>
+          </div>
+          <div class="card-foot">
+            <div class="keys"><span class="k"><kbd>←</kbd><kbd>→</kbd> 방향</span><span class="k"><kbd>Shift</kbd> 거미줄</span><span class="k"><kbd>R</kbd> 처음으로</span></div>
+            <span class="go">플레이하기 →</span>
+          </div>
         </div>
       </a>
     </div>
@@ -111,8 +129,12 @@
 <!-- 방명록 -->
 <section id="guestbook">
   <div class="wrap">
-    <h2>방명록</h2>
-    <p class="section-sub">작품을 본 소감을 남겨 주세요</p>
+    <div class="section-head">
+      <div>
+        <h2>방명록</h2>
+        <p class="section-sub">작품을 본 소감을 남겨 주세요</p>
+      </div>
+    </div>
 
     <div class="guest">
       <form id="gbForm">
@@ -124,15 +146,16 @@
           <div class="count"><span id="gbCount">0</span> / 300</div>
         </label>
         <button type="submit">남기기</button>
-        <p class="note">이 브라우저에 저장돼요. 같은 컴퓨터·브라우저에서만 보여요.</p>
+        <p class="note">이 브라우저에만 저장돼요. 같은 컴퓨터·브라우저에서만 보여요.</p>
       </form>
 
       <ul id="entries"></ul>
     </div>
   </div>
 </section>
+</main>
 
-<footer>© 2026 홍길동 · 오늘도 한 걸음씩</footer>
+<footer>© 2026 정승훈 · 오늘도 한 걸음씩</footer>
 
 <script src="script.js"></script>
 </body>
