@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>자기소개 | AI 자동화를 배우는 직장인</title>
+  <style>
+    :root {
+      --bg: #FBF7EF;
+      --surface: #FFFDF8;
+      --line: #EDE4D3;
+      --text: #3D352B;
+      --muted: #7A6E5F;
+      --accent: #C8875A;
+      --accent-soft: #F5E6D6;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.7;
+      word-break: keep-all;
+    }
+    .wrap { max-width: 880px; margin: 0 auto; padding: 72px 24px 56px; }
+
+    /* 상단 소개 */
+    header { text-align: center; margin-bottom: 64px; }
+    .avatar {
+      width: 88px; height: 88px; margin: 0 auto 20px;
+      border-radius: 50%;
+      background: var(--accent-soft);
+      display: grid; place-items: center;
+      font-size: 40px;
+    }
+    .name { font-size: 15px; color: var(--muted); letter-spacing: 0.04em; margin-bottom: 10px; }
+    h1 { font-size: clamp(18px, 5vw, 46px); font-weight: 800; line-height: 1.4; letter-spacing: -0.02em; }
+    h1 span { display: block; white-space: nowrap; }
+    h1 em { font-style: normal; color: var(--accent); }
+
+    /* 섹션 공통 */
+    section { margin-bottom: 56px; }
+    h2 { font-size: 19px; margin-bottom: 20px; display: flex; align-items: center; gap: 10px; }
+    h2::before { content: ""; width: 6px; height: 20px; border-radius: 3px; background: var(--accent); }
+
+    /* 관심 분야 카드 */
+    .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 28px; }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      padding: 26px 22px;
+      transition: transform .25s ease, box-shadow .25s ease, border-color .25s ease;
+    }
+    .card:hover {
+      transform: translateY(-8px);
+      box-shadow: 0 16px 32px rgba(120, 90, 50, 0.16);
+      border-color: var(--accent);
+    }
+    .card .icon {
+      width: 44px; height: 44px; border-radius: 12px;
+      background: var(--accent-soft);
+      display: grid; place-items: center;
+      font-size: 22px; margin-bottom: 14px;
+    }
+    .card h3 { font-size: 17px; margin-bottom: 8px; }
+    .card p { font-size: 14.5px; color: var(--muted); }
+
+    /* 연락처 */
+    .contact {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      padding: 28px;
+    }
+    .contact p { color: var(--muted); margin-bottom: 18px; font-size: 15px; }
+    .contact ul { list-style: none; display: grid; gap: 12px; }
+    .contact li { display: flex; align-items: center; gap: 12px; font-size: 15px; }
+    .contact .label {
+      min-width: 72px; font-size: 13px; color: var(--accent);
+      background: var(--accent-soft); border-radius: 999px;
+      padding: 3px 12px; text-align: center;
+    }
+    .contact a { color: var(--text); text-decoration: none; border-bottom: 1px dashed var(--accent); }
+    .contact a:hover { color: var(--accent); }
+
+    footer { text-align: center; font-size: 13px; color: var(--muted); margin-top: 24px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+
+    <header>
+      <div class="avatar">🌱</div>
+      <p class="name">홍길동 · 직장인 · AI 자동화 학습 중</p>
+      <h1><span>코드는 몰라도 괜찮아요,</span><span><em>AI로 일을 줄이는 법</em>을 배웁니다.</span></h1>
+    </header>
+
+    <section>
+      <h2>관심 분야</h2>
+      <div class="cards">
+        <article class="card">
+          <div class="icon">⚙️</div>
+          <h3>업무 자동화</h3>
+          <p>매일 반복되는 보고서 정리, 메일 분류, 데이터 취합을 AI와 노코드 도구로 자동화해 보고 있어요.</p>
+        </article>
+        <article class="card">
+          <div class="icon">💬</div>
+          <h3>프롬프트 활용</h3>
+          <p>원하는 결과를 정확히 얻는 질문법을 연구하고, 팀에서 바로 쓸 수 있는 프롬프트를 모으고 있어요.</p>
+        </article>
+        <article class="card">
+          <div class="icon">📚</div>
+          <h3>비개발자의 AI 학습</h3>
+          <p>개발 지식 없이도 따라 할 수 있도록 배운 내용을 쉽게 정리하고 기록으로 나누고 있어요.</p>
+        </article>
+      </div>
+    </section>
+
+    <section>
+      <h2>연락처</h2>
+      <div class="contact">
+        <p>AI 자동화에 관심 있는 분이라면 언제든 편하게 연락 주세요. 함께 배우면 더 즐거워요 ☕</p>
+        <ul>
+          <li><span class="label">이메일</span><a href="mailto:your@email.com">your@email.com</a></li>
+          <li><span class="label">블로그</span><a href="#">blog.example.com</a></li>
+          <li><span class="label">링크드인</span><a href="#">linkedin.com/in/yourname</a></li>
+        </ul>
+      </div>
+    </section>
+
+    <footer>© 2026 홍길동 · 오늘도 한 걸음씩</footer>
+  </div>
+</body>
+</html>

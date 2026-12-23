@@ -1,0 +1,1353 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>웹스윙 히어로 — 타임스퀘어</title>
+  <link rel="stylesheet" href="../site.css">
+  <style>
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #05070d; font-family: "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif; }
+    #hud {
+      position: fixed; top: 72px; left: 12px; min-width: 170px;
+      padding: 10px 14px; border-radius: 8px;
+      background: rgba(0, 0, 0, 0.55); color: #e8ecf5; font-size: 14px; line-height: 1.7;
+    }
+    #hud b { color: #7fe3ff; }
+    #help {
+      position: fixed; bottom: 12px; left: 50%; transform: translateX(-50%);
+      padding: 8px 14px; border-radius: 8px; white-space: nowrap;
+      background: rgba(0, 0, 0, 0.55); color: #e8ecf5; font-size: 13px;
+    }
+    kbd { display: inline-block; padding: 1px 6px; border: 1px solid #8892a6; border-radius: 4px; background: #1b2030; font-size: 12px; }
+    #msg {
+      position: fixed; top: 38%; left: 50%; transform: translate(-50%, -50%);
+      color: #fff; font-size: 30px; font-weight: 800; text-align: center;
+      text-shadow: 0 0 18px #39d8ff; pointer-events: none; opacity: 0; transition: opacity .4s;
+    }
+  </style>
+  <script type="importmap">
+    { "imports": {
+        "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+    } }
+  </script>
+</head>
+<body>
+  <nav class="site-nav fixed">
+    <div class="nav-inner">
+      <a class="logo" href="../index.html">🌱 홍길동의 작품실</a>
+      <ul>
+        <li><a href="../index.html#about">소개</a></li>
+        <li><a href="../index.html#works" class="current">작품</a></li>
+        <li><a href="../index.html#guestbook">방명록</a></li>
+      </ul>
+    </div>
+  </nav>
+  <div id="hud"></div>
+  <div id="help">
+    <kbd>↑</kbd> 앞으로 · 줄 당기기 &nbsp; <kbd>↓</kbd> 뒤로 · 줄 늘이기 &nbsp;
+    <kbd>←</kbd><kbd>→</kbd> 방향 전환 &nbsp; <kbd>Shift</kbd> 누르면 거미줄 · 떼면 놓기 &nbsp; <kbd>R</kbd> 처음으로
+  </div>
+  <div id="msg"></div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+    import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+    import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+    import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+
+    // ════════════════ 공통 도우미 ════════════════
+    let seed = 20261222;                                   // 매번 같은 도시가 나오도록 고정 시드
+    const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    const range = (a, b) => a + rand() * (b - a);
+    const pick = arr => arr[Math.floor(rand() * arr.length)];
+    const clamp = THREE.MathUtils.clamp;
+    const UP = new THREE.Vector3(0, 1, 0);
+    const DOWN = new THREE.Vector3(0, -1, 0);
+
+    const matCache = new Map();
+    function stdMat(color, rough = 0.8, metal = 0) {
+      const key = `${color}_${rough}_${metal}`;
+      if (!matCache.has(key)) matCache.set(key, new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal }));
+      return matCache.get(key);
+    }
+    function addMesh(geo, mat, parent, x = 0, y = 0, z = 0) {
+      const m = new THREE.Mesh(geo, mat);
+      m.position.set(x, y, z);
+      parent.add(m);
+      return m;
+    }
+
+    // ════════════════ 1단계: 기본 구조 ════════════════
+
+    // ── 씬 · 카메라 · 렌더러 · 빛번짐(블룸) ───────────────
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x0a0e1a);
+    scene.fog = new THREE.Fog(0x0a0e1a, 150, 520);
+
+    const camera = new THREE.PerspectiveCamera(65, innerWidth / innerHeight, 0.1, 1200);
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(innerWidth, innerHeight);
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.1;
+    document.body.appendChild(renderer.domElement);
+
+    const composer = new EffectComposer(renderer);
+    composer.addPass(new RenderPass(scene, camera));
+    const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.65, 0.5, 0.82);
+    composer.addPass(bloom);
+    composer.addPass(new OutputPass());
+
+    // ── 조명: 밤 + 전광판 불빛 ────────────────────────────
+    scene.add(new THREE.HemisphereLight(0x6070a0, 0x202028, 0.9));
+    const moon = new THREE.DirectionalLight(0xaabbff, 0.55);
+    moon.castShadow = true;
+    moon.shadow.mapSize.set(2048, 2048);
+    Object.assign(moon.shadow.camera, { left: -60, right: 60, top: 60, bottom: -60, near: 1, far: 400 });
+    moon.shadow.bias = -0.0005;
+    scene.add(moon, moon.target);
+    const MOON_OFFSET = new THREE.Vector3(-60, 150, 40);
+
+    // 광장 곳곳의 색 조명 (전광판이 비추는 느낌)
+    [[-30, -160, 0xff2d6f], [16, -125, 0x2de1ff], [-22, -85, 0xffd23a], [14, -45, 0x7a5cff],
+     [-14, 0, 0xff6a2d], [26, 40, 0x2dff9a], [8, 66, 0xff2d6f], [34, 110, 0x2de1ff]]
+      .forEach(([x, z, c]) => {
+        const l = new THREE.PointLight(c, 1300, 80, 2);
+        l.position.set(x, 14, z);
+        scene.add(l);
+      });
+
+    // ── 실제 타임스퀘어 배치 (단위: 미터, 북쪽 = -z, 동쪽 = +x) ──
+    // 7번가는 남북으로, 브로드웨이는 비스듬히 가로질러 44~45번가 사이에서 7번가와 교차한다.
+    // 그래서 42~47번가 사이에 X자(나비넥타이) 모양의 광장이 생긴다.
+    const AVE_HALF = 10;          // 7번가 차도 폭의 절반
+    const SIDEWALK = 5;
+    const BW_HALF = 10;           // 브로드웨이 폭의 절반
+    const bx = z => 0.3 * (z + 30);                    // 높이 z에서 브로드웨이 중심선의 x
+    const BW_ANGLE = Math.atan(0.3);
+    // 맨해튼 규칙: 홀수 번가는 서쪽(-1), 짝수 번가는 동쪽(+1) 일방통행, 42번가는 양방향
+    const STREETS = [
+      { name: '41st', z: 180, half: 7, dirs: [-1] },
+      { name: '42nd', z: 120, half: 10, dirs: [1, -1] },
+      { name: '43rd', z: 60, half: 7, dirs: [-1] },
+      { name: '44th', z: 0, half: 7, dirs: [1] },
+      { name: '45th', z: -60, half: 7, dirs: [-1] },
+      { name: '46th', z: -120, half: 7, dirs: [1] },
+      { name: '47th', z: -180, half: 7, dirs: [-1] },
+      { name: '48th', z: -240, half: 7, dirs: [1] },
+    ];
+    const CITY = { x0: -175, x1: 175, z0: -300, z1: 240 };
+    const SQUARE = { zN: -190, zS: 130 };              // 광장(보행자 구역) 범위
+    const nearStreet = (z, pad) => STREETS.some(s => Math.abs(z - s.z) < s.half + pad);
+
+    // ── 바닥: 인도 · 7번가 · 가로 도로 · 브로드웨이 광장 ──
+    const concreteMat = new THREE.MeshStandardMaterial({ color: 0x55555b, roughness: 0.95 });
+    const asphaltMat = new THREE.MeshStandardMaterial({ color: 0x1c1d22, roughness: 0.85, metalness: 0.05 });
+
+    function addFlat(w, l, x, z, y, mat, ry = 0) {
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(w, l), mat);
+      m.rotation.order = 'YXZ';
+      m.rotation.set(-Math.PI / 2, ry, 0);
+      m.position.set(x, y, z);
+      m.receiveShadow = true;
+      scene.add(m);
+      return m;
+    }
+    addFlat(900, 900, 0, -30, 0, concreteMat);
+    addFlat(AVE_HALF * 2, 620, 0, -30, 0.02, asphaltMat);
+    STREETS.forEach(s => addFlat(420, s.half * 2, 0, s.z, 0.03, asphaltMat));
+
+    // 광장 바닥: 회색 보도블록 + 박혀 있는 은색 원판
+    function makePaverTexture() {
+      const c = document.createElement('canvas'); c.width = c.height = 256;
+      const g = c.getContext('2d');
+      for (let i = 0; i < 8; i++) for (let j = 0; j < 8; j++) {
+        g.fillStyle = `hsl(20, 6%, ${30 + rand() * 10}%)`;
+        g.fillRect(i * 32, j * 32, 32, 32);
+      }
+      g.strokeStyle = 'rgba(0,0,0,0.35)'; g.lineWidth = 2;
+      for (let i = 0; i <= 8; i++) {
+        g.beginPath(); g.moveTo(i * 32, 0); g.lineTo(i * 32, 256); g.stroke();
+        g.beginPath(); g.moveTo(0, i * 32); g.lineTo(256, i * 32); g.stroke();
+      }
+      g.fillStyle = 'rgba(220,225,235,0.8)';
+      for (let k = 0; k < 10; k++) { g.beginPath(); g.arc(rand() * 256, rand() * 256, 3, 0, Math.PI * 2); g.fill(); }
+      const t = new THREE.CanvasTexture(c);
+      t.wrapS = t.wrapT = THREE.RepeatWrapping;
+      t.colorSpace = THREE.SRGBColorSpace;
+      return t;
+    }
+    const plazaLen = (SQUARE.zS - SQUARE.zN) * Math.sqrt(1.09);
+    const plazaTex = makePaverTexture();
+    plazaTex.repeat.set(BW_HALF * 2 / 8, plazaLen / 8);
+    const plazaMat = new THREE.MeshStandardMaterial({ map: plazaTex, roughness: 0.7, metalness: 0.1 });
+    function addBroadway(z1, z2, mat) {
+      const zc = (z1 + z2) / 2;
+      addFlat(BW_HALF * 2, (z2 - z1) * Math.sqrt(1.09), bx(zc), zc, 0.015, mat, BW_ANGLE);
+    }
+    addBroadway(SQUARE.zN, SQUARE.zS, plazaMat);         // 광장 구간
+    addBroadway(CITY.z0 - 40, SQUARE.zN, asphaltMat);     // 광장 밖은 일반 도로
+    addBroadway(SQUARE.zS, CITY.z1 + 40, asphaltMat);
+
+    // ── 차선 · 횡단보도 (인스턴스로 한 번에 그리기) ─────────
+    const markMat = new THREE.MeshStandardMaterial({ color: 0xdedede, roughness: 0.7 });
+    function addMarks(list, y) {
+      const geo = new THREE.PlaneGeometry(1, 1); geo.rotateX(-Math.PI / 2);
+      const inst = new THREE.InstancedMesh(geo, markMat, list.length);
+      const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3();
+      list.forEach(([x, z, w, l], i) => inst.setMatrixAt(i, m.compose(p.set(x, y, z), q, s.set(w, 1, l))));
+      inst.receiveShadow = true; inst.frustumCulled = false;
+      scene.add(inst);
+    }
+    const dashes = [];
+    for (const x of [-4.4, 0, 4.4])
+      for (let z = -330; z < 270; z += 9) if (!nearStreet(z, 6)) dashes.push([x, z, 0.15, 3]);
+    addMarks(dashes, 0.045);
+
+    const crosswalks = [];
+    STREETS.forEach(s => {
+      for (const side of [-1, 1]) {
+        const cz = s.z + side * (s.half + 2.2);                  // 7번가를 건너는 횡단보도
+        for (let x = -9; x <= 9; x += 1.3) crosswalks.push([x, cz, 0.6, 3.2]);
+        const cx = side * (AVE_HALF + 2.2);                        // 가로 도로를 건너는 횡단보도
+        for (let z = s.z - s.half + 0.8; z <= s.z + s.half - 0.8; z += 1.3) crosswalks.push([cx, z, 3.2, 0.6]);
+      }
+    });
+    addMarks(crosswalks, 0.05);
+
+    // ── 전광판 화면 (캔버스에 그려서 계속 바뀌는 광고) ───────
+    // 실제 상표 대신 일반적인 광고 디자인을 사용
+    const now = new Date();
+    const daysToNewYear = Math.ceil((new Date(now.getFullYear() + 1, 0, 1) - now) / 864e5);
+    function fitText(g, s, x, y, size, color, maxW = 470) {
+      g.font = `900 ${size}px Arial, sans-serif`;
+      const w = g.measureText(s).width;
+      if (w > maxW) g.font = `900 ${Math.floor(size * maxW / w)}px Arial, sans-serif`;
+      g.fillStyle = color; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillText(s, x, y);
+    }
+    const DESIGNS = [
+      (g, t, v) => {                                     // 컬러 웨이브 + 큰 글자
+        const h = (v.h + t * 25) % 360;
+        const gr = g.createLinearGradient(0, 0, 512, 256);
+        gr.addColorStop(0, `hsl(${h},95%,55%)`); gr.addColorStop(1, `hsl(${(h + 90) % 360},90%,30%)`);
+        g.fillStyle = gr; g.fillRect(0, 0, 512, 256);
+        for (let i = 0; i < 7; i++) {
+          g.fillStyle = `rgba(255,255,255,${0.06 + i * 0.02})`;
+          g.beginPath();
+          g.arc(((i * 91 + t * (40 + i * 12)) % 640) - 64, 128 + Math.sin(t * 1.3 + i) * 80, 30 + i * 9, 0, Math.PI * 2);
+          g.fill();
+        }
+        fitText(g, v.word, 256, 132, 130, '#fff');
+      },
+      (g, t) => {                                        // 뉴스 자막(티커)
+        g.fillStyle = '#050505'; g.fillRect(0, 0, 512, 256);
+        const msg = '  BREAKING NEWS  ·  TIMES SQUARE  ·  NEW YORK  ·  CLEAR NIGHT -2°C  ·  HAPPY HOLIDAYS  ·';
+        g.font = '900 120px Arial, sans-serif';
+        const w = g.measureText(msg).width;
+        g.fillStyle = '#ffb020'; g.textAlign = 'left'; g.textBaseline = 'middle';
+        g.fillText(msg, 512 - ((t * 220) % (w + 512)), 132);
+        g.fillStyle = 'rgba(0,0,0,0.35)';
+        for (let y = 0; y < 256; y += 6) g.fillRect(0, y, 512, 2);
+      },
+      (g, t, v) => {                                     // 뮤지컬 포스터
+        g.fillStyle = '#1a0626'; g.fillRect(0, 0, 512, 256);
+        for (let i = 0; i < 3; i++) {
+          const sx = 100 + i * 156 + Math.sin(t * 0.7 + i) * 60;
+          g.fillStyle = 'rgba(255,220,150,0.12)';
+          g.beginPath(); g.moveTo(sx, 0); g.lineTo(sx - 90, 256); g.lineTo(sx + 90, 256); g.fill();
+        }
+        for (let i = 0; i < 25; i++) {
+          g.fillStyle = `rgba(255,240,200,${0.5 + 0.5 * Math.sin(t * 3 + i * 7.1)})`;
+          g.fillRect((i * 73) % 512, (i * 41) % 256, 3, 3);
+        }
+        fitText(g, 'BROADWAY MUSICAL', 256, 60, 34, '#e8c46a');
+        fitText(g, v.title, 256, 150, 90, '#ffd76a');
+      },
+      (g, t) => {                                        // 새해 카운트다운
+        g.fillStyle = '#071a3a'; g.fillRect(0, 0, 512, 256);
+        for (let i = 0; i < 30; i++) {
+          g.fillStyle = `rgba(160,210,255,${0.3 + 0.3 * Math.sin(t * 4 + i)})`;
+          g.fillRect((i * 97) % 512, (i * 53) % 256, 2, 2);
+        }
+        fitText(g, "NEW YEAR'S EVE", 256, 48, 40, '#9fd4ff');
+        fitText(g, `D-${daysToNewYear}`, 256, 135, 120, '#ffffff');
+        fitText(g, new Date().toTimeString().slice(0, 8), 256, 222, 40, '#ffd24a');
+      },
+      (g, t) => {                                        // 음료 광고
+        const gr = g.createLinearGradient(0, 0, 512, 0);
+        gr.addColorStop(0, '#0a8f8a'); gr.addColorStop(1, '#ff8a1f');
+        g.fillStyle = gr; g.fillRect(0, 0, 512, 256);
+        for (let i = 0; i < 18; i++) {
+          g.fillStyle = 'rgba(255,255,255,0.45)';
+          g.beginPath(); g.arc((i * 67) % 512, 256 - ((t * 60 + i * 37) % 300), 5 + (i % 5), 0, Math.PI * 2); g.fill();
+        }
+        g.fillStyle = 'rgba(255,255,255,0.92)';
+        g.fillRect(60, 70, 70, 160); g.fillRect(80, 30, 30, 45);
+        fitText(g, 'FRESH SODA', 330, 128, 80, '#fff', 300);
+      },
+      (g, t, v) => {                                     // 스마트폰 광고
+        g.fillStyle = '#000'; g.fillRect(0, 0, 512, 256);
+        g.strokeStyle = `hsla(${v.h},100%,55%,0.5)`; g.lineWidth = 2;
+        for (let i = 0; i < 12; i++) {
+          const x = (i * 48 + t * 40) % 512;
+          g.beginPath(); g.moveTo(x, 0); g.lineTo(x, 256); g.stroke();
+        }
+        g.fillStyle = '#222'; g.fillRect(330, 28, 120, 205);
+        g.fillStyle = `hsl(${(v.h + t * 40) % 360},80%,55%)`; g.fillRect(338, 40, 104, 180);
+        fitText(g, 'NEW PHONE', 170, 105, 60, '#fff', 290);
+        fitText(g, 'AVAILABLE NOW', 170, 170, 26, '#aaa', 290);
+      },
+      (g, t) => {                                        // 패션 세일
+        const gr = g.createLinearGradient(0, 0, 512, 256);
+        gr.addColorStop(0, `hsl(${330 + Math.sin(t) * 20},70%,85%)`); gr.addColorStop(1, '#f6e7ff');
+        g.fillStyle = gr; g.fillRect(0, 0, 512, 256);
+        g.fillStyle = 'rgba(20,20,30,0.85)';
+        g.beginPath(); g.arc(130, 62, 26, 0, Math.PI * 2); g.fill();
+        g.beginPath(); g.moveTo(100, 95); g.lineTo(160, 95); g.lineTo(185, 256); g.lineTo(75, 256); g.fill();
+        fitText(g, 'WINTER SALE', 345, 100, 60, '#1a1a2a', 300);
+        fitText(g, '50% OFF', 345, 175, 72, '#d0145a', 300);
+      },
+      (g, t) => {                                        // 뉴욕 야경
+        const gr = g.createLinearGradient(0, 0, 0, 256);
+        gr.addColorStop(0, '#0b1030'); gr.addColorStop(1, '#3a1d5a');
+        g.fillStyle = gr; g.fillRect(0, 0, 512, 256);
+        g.fillStyle = '#fff6d0'; g.beginPath(); g.arc(430, 50, 22, 0, Math.PI * 2); g.fill();
+        for (let i = 0; i < 16; i++) {
+          const w = 24 + (i * 13) % 20, h = 60 + (i * 37) % 120, x = i * 32;
+          g.fillStyle = '#05060c'; g.fillRect(x, 256 - h, w, h);
+          for (let k = 0; k < 6; k++) {
+            if (Math.sin(t * 2 + i * 3 + k * 5) > 0.3) {
+              g.fillStyle = '#ffd27a'; g.fillRect(x + 4 + (k % 2) * 10, 256 - h + 10 + k * 12, 5, 6);
+            }
+          }
+        }
+        fitText(g, 'NEW YORK CITY', 256, 48, 56, '#ffffff');
+      },
+      (g, t) => {                                        // 음악 이퀄라이저
+        g.fillStyle = '#000'; g.fillRect(0, 0, 512, 256);
+        for (let i = 0; i < 16; i++) {
+          const h = (0.5 + 0.5 * Math.sin(t * 6 + i * 0.7)) * 150 + 20;
+          g.fillStyle = `hsl(${i * 22},100%,55%)`;
+          g.fillRect(16 + i * 31, 250 - h, 24, h);
+        }
+        fitText(g, 'MUSIC FEST', 256, 42, 50, '#fff');
+      },
+      (g, t) => {                                        // 생방송 뉴스
+        g.fillStyle = '#0b3d91'; g.fillRect(0, 0, 512, 256);
+        g.fillStyle = '#e01e2b'; g.fillRect(20, 20, 130, 50);
+        fitText(g, 'LIVE', 85, 46, 36, '#fff');
+        fitText(g, 'CITY NEWS', 300, 46, 46, '#fff', 300);
+        fitText(g, 'TONIGHT 11PM', 256, 128, 64, '#ffd24a');
+        g.fillStyle = '#fff'; g.fillRect(0, 196, 512, 44);
+        g.font = '700 28px Arial, sans-serif'; g.fillStyle = '#0b3d91'; g.textAlign = 'left';
+        g.fillText('WEATHER · TRAFFIC · SPORTS · MARKETS · ', 512 - ((t * 120) % 1100), 219);
+      },
+    ];
+    const screenPool = [];
+    for (let i = 0; i < 16; i++) {
+      const c = document.createElement('canvas'); c.width = 512; c.height = 256;
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      screenPool.push({
+        g: c.getContext('2d'), tex, draw: DESIGNS[i % DESIGNS.length],
+        v: { h: rand() * 360, word: pick(['LIVE', 'SHOW', 'DANCE', 'MUSIC', 'DREAM', 'CITY', 'NEON']),
+             title: pick(['STARLIGHT', 'MIDNIGHT', 'GOLDEN HOUR', 'CITY LIGHTS']) },
+      });
+    }
+    let poolCursor = 0;
+    function updateScreens(t, all = false) {
+      const n = all ? screenPool.length : 4;              // 한 번에 몇 개씩만 다시 그려 부담을 줄임
+      for (let k = 0; k < n; k++) {
+        const s = screenPool[poolCursor++ % screenPool.length];
+        s.draw(s.g, t, s.v);
+        s.tex.needsUpdate = true;
+      }
+    }
+    updateScreens(0, true);
+    const screenMats = screenPool.map(s => new THREE.MeshBasicMaterial({ map: s.tex, color: 0xd8d8d8 }));
+
+    function addScreen(x, z, y, w, h, nx, nz) {
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), pick(screenMats));
+      m.position.set(x + nx * 0.15, y, z + nz * 0.15);
+      m.rotation.y = Math.atan2(nx, nz);                  // 벽 바깥쪽을 바라보게
+      scene.add(m);
+    }
+
+    // ── 빌딩 외벽: 창문 텍스처 (불 켜진 창문은 발광) ─────────
+    function makeFacade(wall, glass, litProb, litColors) {
+      const c = document.createElement('canvas'), e = document.createElement('canvas');
+      c.width = c.height = e.width = e.height = 256;
+      const g = c.getContext('2d'), ge = e.getContext('2d');
+      g.fillStyle = wall; g.fillRect(0, 0, 256, 256);
+      ge.fillStyle = '#000'; ge.fillRect(0, 0, 256, 256);
+      for (let i = 0; i < 8; i++) for (let j = 0; j < 8; j++) {
+        const x = i * 32 + 5, y = j * 32 + 6;
+        if (rand() < litProb) {
+          const col = pick(litColors);
+          g.fillStyle = col; g.fillRect(x, y, 22, 20);
+          ge.fillStyle = col; ge.fillRect(x, y, 22, 20);
+        } else {
+          g.fillStyle = glass; g.fillRect(x, y, 22, 20);
+        }
+      }
+      const map = new THREE.CanvasTexture(c), emi = new THREE.CanvasTexture(e);
+      [map, emi].forEach(t => {
+        t.wrapS = t.wrapT = THREE.RepeatWrapping;
+        t.repeat.set(1 / 32, 1 / 32);                     // 창문 하나 = 4m
+        t.colorSpace = THREE.SRGBColorSpace;
+        t.anisotropy = 4;
+      });
+      return new THREE.MeshStandardMaterial({ map, emissiveMap: emi, emissive: 0xffffff, emissiveIntensity: 0.6, roughness: 0.55, metalness: 0.25 });
+    }
+    const WARM = ['#ffd99a', '#ffe7b8', '#fff3d6'], COOL = ['#cfe6ff', '#e6f2ff'];
+    const FACADES = {
+      glass: makeFacade('#1f2c3d', '#0d1520', 0.3, [...COOL, ...WARM]),
+      glass2: makeFacade('#2a3540', '#141b24', 0.25, COOL),
+      brick: makeFacade('#5b3a2c', '#161616', 0.35, WARM),
+      stone: makeFacade('#7d7568', '#1a1a1c', 0.3, WARM),
+      dark: makeFacade('#22252b', '#0c0e12', 0.2, [...WARM, ...COOL]),
+    };
+    const roofMat = stdMat(0x2a2a2e, 0.9);
+
+    // ── 빌딩: 바닥 모양(다각형)을 위로 밀어 올려 만든다 ─────
+    const buildings = [], buildingMeshes = [];
+    const polygonArea = p => Math.abs(p.reduce((a, q, i) => {
+      const r = p[(i + 1) % p.length]; return a + q[0] * r[1] - r[0] * q[1];
+    }, 0) / 2);
+    const centroidOf = p => [p.reduce((a, q) => a + q[0], 0) / p.length, p.reduce((a, q) => a + q[1], 0) / p.length];
+    function clipPoly(poly, f) {                           // f(p) >= 0 인 쪽만 남김
+      const out = [];
+      for (let i = 0; i < poly.length; i++) {
+        const a = poly[i], b = poly[(i + 1) % poly.length], fa = f(a), fb = f(b);
+        if (fa >= 0) out.push(a);
+        if ((fa >= 0) !== (fb >= 0)) {
+          const t = fa / (fa - fb);
+          out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+        }
+      }
+      return out;
+    }
+
+    function addBuilding(poly, h, facade) {
+      const shape = new THREE.Shape(poly.map(([x, z]) => new THREE.Vector2(x, -z)));
+      const geo = new THREE.ExtrudeGeometry(shape, { depth: h, bevelEnabled: false });
+      geo.rotateX(-Math.PI / 2);
+      const mesh = new THREE.Mesh(geo, [roofMat, facade]);
+      mesh.castShadow = mesh.receiveShadow = true;
+      scene.add(mesh);
+      buildingMeshes.push(mesh);
+
+      const [cx, cz] = centroidOf(poly);
+      const edges = poly.map((a, i) => {
+        const b = poly[(i + 1) % poly.length];
+        let nx = b[1] - a[1], nz = -(b[0] - a[0]);
+        const len = Math.hypot(nx, nz);
+        nx /= len; nz /= len;
+        const mx = (a[0] + b[0]) / 2, mz = (a[1] + b[1]) / 2;
+        if ((mx - cx) * nx + (mz - cz) * nz < 0) { nx = -nx; nz = -nz; }   // 바깥쪽을 향하게
+        return { ax: a[0], az: a[1], bx: b[0], bz: b[1], nx, nz, mx, mz, len };
+      });
+      const xs = poly.map(p => p[0]), zs = poly.map(p => p[1]);
+      const b = { mesh, poly, top: h, edges, cx, cz,
+        minX: Math.min(...xs), maxX: Math.max(...xs), minZ: Math.min(...zs), maxZ: Math.max(...zs) };
+      buildings.push(b);
+      return b;
+    }
+
+    // 광장을 바라보는 벽의 아래층을 거대한 전광판으로 덮는다 (실제 타임스퀘어 규정과 같은 모습)
+    function decorateWithScreens(b, opts = {}) {
+      b.edges.forEach(e => {
+        if (e.len < 6 || e.mz < SQUARE.zN - 10 || e.mz > SQUARE.zS + 10) return;
+        const to7th = Math.abs(e.mx) < 32 && e.nx * -Math.sign(e.mx) > 0.5;
+        const off = e.mx - bx(e.mz);
+        const toBW = Math.abs(off) < 34 && e.nx * -Math.sign(off) > 0.3;
+        const toStreet = Math.abs(e.nz) > 0.7 && Math.abs(e.mx) < 75 && rand() < 0.6;
+        if (!(to7th || toBW || toStreet)) return;
+        const maxY = Math.min(b.top - 4, opts.maxY ?? 55);
+        let y = 4.5;
+        const n = opts.count ?? 1 + Math.floor(rand() * 3);
+        for (let i = 0; i < n; i++) {
+          const hh = range(9, 18);
+          if (y + hh > maxY) break;
+          addScreen(e.mx, e.mz, y + hh / 2, e.len * 0.94, hh, e.nx, e.nz);
+          y += hh + 1.2;
+        }
+      });
+    }
+
+    // ── 옥상 소품: 뉴욕식 나무 물탱크 · 에어컨 실외기 · 안테나 ──
+    const legGeo = new THREE.CylinderGeometry(0.12, 0.12, 2.5, 6);
+    const barrelGeo = new THREE.CylinderGeometry(1.8, 1.8, 3.2, 14);
+    const tankRoofGeo = new THREE.ConeGeometry(2, 1.4, 14);
+    const acGeo = new THREE.BoxGeometry(2, 1.6, 1.6);
+    const woodMat = stdMat(0x5a3d26, 0.9), metalMat = stdMat(0x6b7078, 0.5, 0.6), acMat = stdMat(0x8d9096, 0.7, 0.3);
+    const tipMat = new THREE.MeshBasicMaterial({ color: 0xff2020 });
+    const antennaTips = [];
+
+    function addRoofStuff(b) {
+      const sx = (b.maxX - b.minX) * 0.2, sz = (b.maxZ - b.minZ) * 0.2;
+      if (b.top < 130 && rand() < 0.4) {
+        const tank = new THREE.Group();
+        [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(([lx, lz]) => addMesh(legGeo, metalMat, tank, lx * 1.2, 1.25, lz * 1.2));
+        addMesh(barrelGeo, woodMat, tank, 0, 4.1, 0);
+        addMesh(tankRoofGeo, woodMat, tank, 0, 6.4, 0);
+        tank.position.set(b.cx + range(-sx, sx), b.top, b.cz + range(-sz, sz));
+        tank.traverse(o => { if (o.isMesh) o.castShadow = true; });
+        scene.add(tank);
+      }
+      for (let i = 0, n = Math.floor(rand() * 3); i < n; i++)
+        addMesh(acGeo, acMat, scene, b.cx + range(-sx, sx), b.top + 0.8, b.cz + range(-sz, sz));
+      if (b.top > 180) {
+        addMesh(new THREE.CylinderGeometry(0.2, 0.4, 24, 8), metalMat, scene, b.cx, b.top + 12, b.cz);
+        antennaTips.push(addMesh(new THREE.SphereGeometry(0.6, 12, 12), tipMat, scene, b.cx, b.top + 24.4, b.cz));
+      }
+    }
+
+    // ── 원 타임스퀘어: 북쪽 면 꼭대기까지 쌓인 전광판 + 새해맞이 공 ──
+    let nyBall = null;
+    function buildOneTimesSquare() {
+      const b = addBuilding([[14, 74], [25, 74], [25, 103], [14, 103]], 110, FACADES.stone);
+      let y = 6;
+      while (y < 98) {
+        const hh = Math.min(range(9, 14), 100 - y);
+        addScreen(19.5, 74, y + hh / 2, 11.6, hh, 0, -1);
+        y += hh + 0.8;
+      }
+      for (const [x, nx] of [[14, -1], [25, 1]]) {
+        let yy = 6;
+        for (let i = 0; i < 3; i++) { const hh = range(10, 14); addScreen(x, 88.5, yy + hh / 2, 27, hh, nx, 0); yy += hh + 1; }
+      }
+      addScreen(19.5, 103, 20, 11, 30, 0, 1);
+      addMesh(new THREE.CylinderGeometry(0.25, 0.35, 18, 8), metalMat, scene, 19.5, b.top + 9, 88.5);
+      nyBall = addMesh(
+        new THREE.IcosahedronGeometry(2.2, 2),
+        new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0x9fd8ff, emissiveIntensity: 1.4, flatShading: true, metalness: 0.6, roughness: 0.2 }),
+        scene, 19.5, b.top + 16, 88.5);
+    }
+
+    // ── 블록마다 부지를 나눠 빌딩 세우기 ─────────────────
+    let oneTSBuilt = false, fourTSBuilt = false;
+    function placeLot(rect) {
+      let [cx, cz] = centroidOf(rect);
+      // 브로드웨이에 걸리는 부지는 사선으로 잘라 낸다
+      const s = Math.sign(cx - bx(cz)) || 1;
+      const f = p => s * (p[0] - bx(p[1])) - (BW_HALF + 4);
+      const poly = rect.some(p => f(p) < 0) ? clipPoly(rect, f) : rect;
+      if (poly.length < 3 || polygonArea(poly) < 70) return;
+      [cx, cz] = centroidOf(poly);
+
+      const inSquare = cz > SQUARE.zN && cz < SQUARE.zS;
+      const between = (cx > 0 && cx < bx(cz)) || (cx < 0 && cx > bx(cz));   // 7번가와 브로드웨이 사이 삼각형
+      if (inSquare && between) {
+        // 42~43번가 삼각형은 원 타임스퀘어, 나머지(더피 스퀘어 등)는 광장으로 비워 둔다
+        if (cx > 0 && cz > 60 && cz < 120 && !oneTSBuilt) { oneTSBuilt = true; buildOneTimesSquare(); }
+        return;
+      }
+
+      const dSq = Math.hypot(cx * 0.8, cz + 30);
+      let h = range(28, 70) + Math.max(0, 1 - dSq / 200) * range(30, 150);
+      let facade = h > 120 ? pick([FACADES.glass, FACADES.glass2, FACADES.dark])
+                           : pick([FACADES.brick, FACADES.stone, FACADES.dark, FACADES.glass2]);
+      let opts = {};
+      if (cx < bx(cz) && cx > -80 && cz > -112 && cz < -68) {        // 메리어트 마퀴스 호텔 자리 (45~46번가 서쪽)
+        h = range(160, 175); facade = FACADES.glass2; opts = { maxY: 50, count: 3 };
+      }
+      if (!fourTSBuilt && cx > 40 && cx < 100 && cz > 68 && cz < 110) { // 42~43번가 동쪽 초고층
+        h = 245; facade = FACADES.glass; fourTSBuilt = true;
+      }
+      const b = addBuilding(poly, h, facade);
+      decorateWithScreens(b, opts);
+      addRoofStuff(b);
+    }
+
+    const blocks = [];
+    let edgeZ = CITY.z0;
+    [...STREETS].sort((a, b) => a.z - b.z).forEach(s => {
+      blocks.push([edgeZ, s.z - s.half - SIDEWALK]);
+      edgeZ = s.z + s.half + SIDEWALK;
+    });
+    blocks.push([edgeZ, CITY.z1]);
+
+    blocks.forEach(([za, zb]) => {
+      const rows = zb - za > 40 ? (() => { const zm = za + (zb - za) * range(0.42, 0.58); return [[za, zm], [zm, zb]]; })() : [[za, zb]];
+      rows.forEach(([z1, z2]) => {
+        for (const side of [-1, 1]) {
+          let x = AVE_HALF + SIDEWALK;
+          while (x < CITY.x1 - 1) {
+            let w = range(14, 28);
+            if (CITY.x1 - (x + w) < 12) w = CITY.x1 - x;
+            const xa = side > 0 ? x : -(x + w), xb = side > 0 ? x + w : -x;
+            x += w;
+            placeLot([[xa, z1], [xb, z1], [xb, z2], [xa, z2]]);
+          }
+        }
+      });
+    });
+
+    // ════════════════ 2단계: 소품 ════════════════
+
+    // 템플릿 그룹을 여러 위치에 복제해서 한 번에 그리는 도우미 (가로등·신호등 기둥)
+    function instanceTemplate(template, placements) {
+      template.updateMatrixWorld(true);
+      const m = new THREE.Matrix4();
+      template.traverse(src => {
+        if (!src.isMesh) return;
+        const inst = new THREE.InstancedMesh(src.geometry, src.material, placements.length);
+        placements.forEach((p, i) => inst.setMatrixAt(i, m.multiplyMatrices(p, src.matrixWorld)));
+        inst.castShadow = true; inst.frustumCulled = false;
+        scene.add(inst);
+      });
+    }
+    const place = (x, y, z, ry = 0) => new THREE.Matrix4().compose(
+      new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromAxisAngle(UP, ry), new THREE.Vector3(1, 1, 1));
+    const poleMat = stdMat(0x2b2f36, 0.5, 0.6);
+
+    // ── 가로등 (뉴욕식 코브라 헤드) ──────────────────────
+    const lamp = new THREE.Group();
+    addMesh(new THREE.CylinderGeometry(0.1, 0.16, 8, 8), poleMat, lamp, 0, 4, 0);
+    addMesh(new THREE.BoxGeometry(0.12, 0.12, 2.4), poleMat, lamp, 0, 7.9, 1.1);
+    addMesh(new THREE.BoxGeometry(0.45, 0.18, 0.9), new THREE.MeshBasicMaterial({ color: 0xffe2a8 }), lamp, 0, 7.8, 2.2);
+    const lampSpots = [];
+    for (let z = -290; z < 235; z += 32) {
+      if (nearStreet(z, 3)) continue;
+      lampSpots.push(place(-(AVE_HALF + 0.8), 0, z, Math.PI / 2), place(AVE_HALF + 0.8, 0, z, -Math.PI / 2));
+    }
+    STREETS.forEach(s => {
+      for (const x of [-150, -100, -50, 50, 100, 150]) {
+        if (Math.abs(x - bx(s.z)) < BW_HALF + 3) continue;
+        lampSpots.push(place(x, 0, s.z - s.half - 0.8, 0), place(x, 0, s.z + s.half + 0.8, Math.PI));
+      }
+    });
+    instanceTemplate(lamp, lampSpots);
+
+    // ── 신호등: 7번가 교차로마다 (7번가용 / 가로 도로용) ────
+    const signalPole = new THREE.Group();
+    addMesh(new THREE.CylinderGeometry(0.12, 0.14, 5.2, 8), poleMat, signalPole, 0, 2.6, 0);
+    addMesh(new THREE.BoxGeometry(0.45, 1.3, 0.4), stdMat(0x1a1c20, 0.6), signalPole, 0, 4.8, 0);
+    const signalSpots = [], lampInfo = [], lampMatrices = [];
+    const lampLocal = i => new THREE.Matrix4().makeTranslation(0, 5.2 - i * 0.4, 0.21);
+    function addSignal(x, z, ry, axis) {
+      const p = place(x, 0, z, ry);
+      signalSpots.push(p);
+      for (let i = 0; i < 3; i++) { lampMatrices.push(p.clone().multiply(lampLocal(i))); lampInfo.push({ axis, i }); }
+    }
+    STREETS.forEach(s => {
+      const c = AVE_HALF + 1.2;
+      addSignal(-c, s.z + s.half + 1.2, Math.PI, 'AVE');      // 남쪽으로 내려오는 7번가 차량용
+      addSignal(c, s.z + s.half + 1.2, Math.PI, 'AVE');
+      addSignal(c, s.z - s.half - 1.2, -Math.PI / 2, 'ST');   // 동쪽으로 가는 차량용
+      addSignal(-c, s.z - s.half - 1.2, Math.PI / 2, 'ST');   // 서쪽으로 가는 차량용
+    });
+    instanceTemplate(signalPole, signalSpots);
+    const signalLamps = new THREE.InstancedMesh(new THREE.CircleGeometry(0.14, 12), new THREE.MeshBasicMaterial(), lampMatrices.length);
+    lampMatrices.forEach((m, i) => { signalLamps.setMatrixAt(i, m); signalLamps.setColorAt(i, new THREE.Color(0x111111)); });
+    signalLamps.frustumCulled = false;
+    scene.add(signalLamps);
+    const LAMP_ON = [new THREE.Color(3, 0.3, 0.3), new THREE.Color(3, 2, 0.3), new THREE.Color(0.3, 3, 1)];
+    const LAMP_OFF = new THREE.Color(0x151515);
+    function sigState(axis, t) {
+      const c = t % 24;
+      if (axis === 'AVE') return c < 10 ? 'green' : c < 13 ? 'yellow' : 'red';
+      return c < 13 ? 'red' : c < 21 ? 'green' : 'yellow';
+    }
+
+    // ── TKTS 빨간 계단 (더피 스퀘어, 47번가 쪽) ─────────────
+    const solids = [];                                     // 플레이어가 올라설 수 있는 상자들
+    const stepMat = new THREE.MeshStandardMaterial({ color: 0xc4101c, emissive: 0xff1020, emissiveIntensity: 0.55, roughness: 0.2, metalness: 0.1 });
+    for (let i = 0; i < 9; i++) {
+      const hgt = (i + 1) * 0.5, zc = -150 - i * 1.8 - 0.9;
+      const step = addMesh(new THREE.BoxGeometry(9, hgt, 1.8), stepMat, scene, -20.5, hgt / 2, zc);
+      step.castShadow = step.receiveShadow = true;
+      solids.push({ minX: -25, maxX: -16, minZ: zc - 0.9, maxZ: zc + 0.9, top: hgt });
+    }
+
+    // ── 광장 소품: 화분 · 카페 테이블 · 핫도그 카트 · 증기 굴뚝 ──
+    const planterGeo = new THREE.BoxGeometry(3, 0.8, 1.2), bushGeo = new THREE.SphereGeometry(0.6, 10, 8);
+    for (const [z, o] of [[-100, 8], [-90, -8], [-170, 8], [30, -8], [45, 8], [90, -8], [100, 8]]) {
+      const x = bx(z) + o;
+      addMesh(planterGeo, stdMat(0x6d6a66, 0.9), scene, x, 0.4, z).rotation.y = BW_ANGLE;
+      for (const d of [-0.9, 0, 0.9]) addMesh(bushGeo, stdMat(0x2f5a2a, 0.9), scene, x + d * 0.3, 1.0, z + d);
+    }
+    const tableTop = new THREE.CylinderGeometry(0.45, 0.45, 0.05, 16), tableLeg = new THREE.CylinderGeometry(0.04, 0.04, 0.75, 6);
+    const chairGeo = new THREE.BoxGeometry(0.42, 0.45, 0.42), chairBack = new THREE.BoxGeometry(0.42, 0.45, 0.05);
+    for (const z of [-170, -106, -96, 24, 36, 96, 108]) {
+      const x = bx(z) + range(-5, 5);
+      addMesh(tableTop, stdMat(0x9aa0a8, 0.4, 0.6), scene, x, 0.75, z);
+      addMesh(tableLeg, poleMat, scene, x, 0.375, z);
+      for (const d of [-0.75, 0.75]) {
+        const chairColor = pick([0xc0262d, 0x2550c0]);
+        addMesh(chairGeo, stdMat(chairColor, 0.6), scene, x + d, 0.225, z);
+        addMesh(chairBack, stdMat(chairColor, 0.6), scene, x + d * 1.25, 0.65, z).rotation.y = Math.PI / 2;
+      }
+    }
+    function makeCart(x, z) {
+      const g = new THREE.Group();
+      addMesh(new THREE.BoxGeometry(2.2, 1.1, 1.1), stdMat(0xc8ccd2, 0.3, 0.8), g, 0, 0.95, 0);
+      for (const d of [-0.8, 0.8]) addMesh(new THREE.CylinderGeometry(0.3, 0.3, 0.1, 12), stdMat(0x111111), g, d, 0.3, 0.6).rotation.x = Math.PI / 2;
+      addMesh(new THREE.CylinderGeometry(0.04, 0.04, 2, 6), poleMat, g, 0, 2.2, 0);
+      addMesh(new THREE.ConeGeometry(1.5, 0.6, 8), stdMat(0x1f5fbf, 0.7), g, 0, 3.2, 0);
+      g.position.set(x, 0, z);
+      scene.add(g);
+    }
+    makeCart(bx(-85) + 5, -85);
+    makeCart(bx(50) - 5, 50);
+
+    // 뉴욕 명물: 주황·흰 줄무늬 증기 굴뚝
+    const stripeCanvas = document.createElement('canvas'); stripeCanvas.width = 16; stripeCanvas.height = 64;
+    const sg = stripeCanvas.getContext('2d');
+    for (let i = 0; i < 4; i++) { sg.fillStyle = i % 2 ? '#f4f4f4' : '#ff6a00'; sg.fillRect(0, i * 16, 16, 16); }
+    const stripeTex = new THREE.CanvasTexture(stripeCanvas); stripeTex.colorSpace = THREE.SRGBColorSpace;
+    const STEAM_POS = new THREE.Vector3(8.6, 0, -95);
+    addMesh(new THREE.CylinderGeometry(0.35, 0.45, 2.2, 12), new THREE.MeshStandardMaterial({ map: stripeTex, roughness: 0.6 }), scene, STEAM_POS.x, 1.1, STEAM_POS.z);
+    const steamCanvas = document.createElement('canvas'); steamCanvas.width = steamCanvas.height = 64;
+    const stg = steamCanvas.getContext('2d');
+    const sgr = stg.createRadialGradient(32, 32, 0, 32, 32, 32);
+    sgr.addColorStop(0, 'rgba(255,255,255,1)'); sgr.addColorStop(1, 'rgba(255,255,255,0)');
+    stg.fillStyle = sgr; stg.fillRect(0, 0, 64, 64);
+    const steamTex = new THREE.CanvasTexture(steamCanvas);
+    const puffs = [];
+    for (let i = 0; i < 14; i++) {
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: steamTex, color: 0xdde3ee, transparent: true, depthWrite: false }));
+      sp.userData.age = (i / 14) * 3;
+      scene.add(sp);
+      puffs.push(sp);
+    }
+
+    // ── 자동차: 노란 택시 · 일반 승용차 · 버스 ──────────────
+    // 옆모습(프로필)을 그려서 폭만큼 밀어 올려 차체를 만든다 (앞쪽 = -z)
+    const carShape = new THREE.Shape();
+    [[2.4, 0.32], [2.42, 0.72], [2.3, 0.92], [1.1, 1.04], [0.42, 1.5], [-0.9, 1.5], [-1.72, 1.04], [-2.38, 0.95], [-2.42, 0.62], [-2.4, 0.32]]
+      .forEach(([u, v], i) => (i ? carShape.lineTo(u, v) : carShape.moveTo(u, v)));
+    const carBodyGeo = new THREE.ExtrudeGeometry(carShape, { depth: 1.65, bevelEnabled: true, bevelThickness: 0.1, bevelSize: 0.08, bevelSegments: 3 });
+    carBodyGeo.translate(0, 0, -0.825); carBodyGeo.rotateY(Math.PI / 2);
+    const glassShape = new THREE.Shape();
+    [[1.1, 1.04], [0.488, 1.454], [-0.982, 1.454], [-1.72, 1.04]]
+      .forEach(([u, v], i) => (i ? glassShape.lineTo(u, v) : glassShape.moveTo(u, v)));
+    const carGlassGeo = new THREE.ExtrudeGeometry(glassShape, { depth: 1.67, bevelEnabled: true, bevelThickness: 0.1, bevelSize: 0.1, bevelSegments: 2 });
+    carGlassGeo.translate(0, 0, -0.835); carGlassGeo.rotateY(Math.PI / 2);
+    const wheelGeo = new THREE.CylinderGeometry(0.34, 0.34, 0.26, 16); wheelGeo.rotateZ(Math.PI / 2);
+    const headGeo = new THREE.BoxGeometry(0.35, 0.12, 0.08), roofSignGeo = new THREE.BoxGeometry(0.75, 0.22, 0.28);
+    const taxiMat = new THREE.MeshStandardMaterial({ color: 0xf5b301, roughness: 0.35, metalness: 0.4 });
+    const glassMat = new THREE.MeshStandardMaterial({ color: 0x0e151d, roughness: 0.1, metalness: 0.8 });
+    const tireMat = stdMat(0x111111, 0.9);
+    const headMat = new THREE.MeshBasicMaterial({ color: 0xfff6dd });
+    const tailMat = new THREE.MeshBasicMaterial({ color: 0xff1a1a });
+    const roofSignMat = new THREE.MeshBasicMaterial({ color: 0xfff2a8 });
+    const CAR_COLORS = [0x111111, 0x1a1a1f, 0xd8d8d8, 0x6c7078, 0x2a3550];
+
+    function makeCar(isTaxi) {
+      const g = new THREE.Group();
+      addMesh(carBodyGeo, isTaxi ? taxiMat : stdMat(pick(CAR_COLORS), 0.35, 0.5), g);
+      addMesh(carGlassGeo, glassMat, g);
+      for (const [x, z] of [[-0.82, -1.5], [0.82, -1.5], [-0.82, 1.5], [0.82, 1.5]]) addMesh(wheelGeo, tireMat, g, x, 0.34, z);
+      for (const x of [-0.6, 0.6]) { addMesh(headGeo, headMat, g, x, 0.8, -2.47); addMesh(headGeo, tailMat, g, x, 0.84, 2.47); }
+      if (isTaxi) addMesh(roofSignGeo, roofSignMat, g, 0, 1.72, 0.15);
+      g.traverse(o => { if (o.isMesh) o.castShadow = true; });
+      return g;
+    }
+    function makeBus() {
+      const g = new THREE.Group();
+      addMesh(new THREE.BoxGeometry(2.55, 2.9, 12), stdMat(0xe8e8ea, 0.5, 0.2), g, 0, 1.75, 0);
+      addMesh(new THREE.BoxGeometry(2.58, 1.0, 10.6), glassMat, g, 0, 2.3, 0.3);
+      addMesh(new THREE.BoxGeometry(2.58, 0.3, 11.8), stdMat(0x1f4fbf, 0.5), g, 0, 1.15, 0);
+      addMesh(new THREE.BoxGeometry(1.6, 0.3, 0.05), new THREE.MeshBasicMaterial({ color: 0xffa020 }), g, 0, 3.0, -6.03);
+      for (const [x, z] of [[-1.1, -4], [1.1, -4], [-1.1, 4], [1.1, 4]]) addMesh(new THREE.CylinderGeometry(0.5, 0.5, 0.3, 16).rotateZ(Math.PI / 2), tireMat, g, x, 0.5, z);
+      for (const x of [-0.9, 0.9]) { addMesh(headGeo, headMat, g, x, 0.8, -6.03); addMesh(headGeo, tailMat, g, x, 0.9, 6.03); }
+      g.traverse(o => { if (o.isMesh) o.castShadow = true; });
+      return g;
+    }
+
+    const vehicles = [];
+    function spawnVehicle(obj, pos, fwd, axis, laneKey, half) {
+      obj.position.copy(pos);
+      obj.rotation.y = Math.atan2(-fwd.x, -fwd.z);
+      scene.add(obj);
+      vehicles.push({ obj, fwd, axis, laneKey, half, maxSpeed: range(9, 14), speed: range(4, 9) });
+    }
+    // 7번가: 남쪽(+z)으로만 가는 일방통행 4차선
+    [-6.6, -2.2, 2.2, 6.6].forEach((x, li) => {
+      for (let i = 0; i < 5; i++) {
+        const isBus = li === 3 && i < 2;
+        spawnVehicle(isBus ? makeBus() : makeCar(rand() < 0.7), new THREE.Vector3(x, 0, -300 + i * 110 + range(0, 50)),
+          new THREE.Vector3(0, 0, 1), 'AVE', 'A' + li, isBus ? 6 : 2.5);
+      }
+    });
+    // 가로 도로: 오른쪽 차선 통행
+    STREETS.forEach((s, si) => {
+      const lanes = s.dirs.length === 2 ? [[1, s.z + 3.5], [-1, s.z - 3.5]] : [[s.dirs[0], s.z + s.dirs[0] * 2.5]];
+      lanes.forEach(([dir, z], li) => {
+        for (let i = 0; i < 2; i++) {
+          spawnVehicle(makeCar(rand() < 0.65), new THREE.Vector3(-170 + i * 170 + range(0, 100), 0, z),
+            new THREE.Vector3(dir, 0, 0), 'ST', `S${si}_${li}`, 2.5);
+        }
+      });
+    });
+
+    // ── 사람: 실제 사람 비율의 관절 인형 ────────────────────
+    // 키 약 1.8m: 골반 0.99m, 어깨 1.43m, 머리 중심 1.69m
+    function limbGeo(r1, r2, len) {                         // 위가 굵고 아래가 가는 팔다리
+      const pts = [[0, -len - r2 * 0.7], [r2 * 0.75, -len - r2 * 0.5], [r2, -len], [r1, 0], [r1 * 0.75, r1 * 0.5], [0, r1 * 0.7]];
+      return new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), 12);
+    }
+    const HG = {
+      torso: (() => {                                      // 골반-허리-가슴-어깨 곡선
+        const pts = [[0, 0], [0.15, 0], [0.17, 0.07], [0.15, 0.24], [0.165, 0.38], [0.195, 0.52], [0.17, 0.58], [0.07, 0.62], [0, 0.62]];
+        const g = new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), 20);
+        g.scale(1, 1, 0.62); g.translate(0, -0.1, 0);
+        return g;
+      })(),
+      neck: new THREE.CylinderGeometry(0.05, 0.055, 0.1, 10),
+      head: new THREE.SphereGeometry(0.11, 20, 16).scale(0.9, 1.12, 1),
+      hair: new THREE.SphereGeometry(0.117, 20, 10, 0, Math.PI * 2, 0, Math.PI * 0.5).scale(0.92, 1.1, 1.04),
+      thigh: limbGeo(0.085, 0.06, 0.45),
+      shin: limbGeo(0.06, 0.045, 0.45),
+      upperArm: limbGeo(0.055, 0.045, 0.3),
+      forearm: limbGeo(0.045, 0.036, 0.26),
+      hand: new THREE.SphereGeometry(0.045, 10, 8).scale(0.8, 1.3, 0.6),
+      foot: new THREE.BoxGeometry(0.1, 0.08, 0.26).translate(0, -0.04, -0.06),
+      coat: new THREE.CylinderGeometry(0.17, 0.22, 0.4, 16, 1, true).scale(1, 1, 0.7).translate(0, -0.25, 0),
+    };
+
+    function makeHuman(o) {
+      const skin = stdMat(o.skin, 0.7), top = stdMat(o.top, 0.85), sleeve = stdMat(o.sleeve ?? o.top, 0.85);
+      const bottom = stdMat(o.bottom, 0.85), shoes = stdMat(o.shoes, 0.6), hands = stdMat(o.hands ?? o.skin, 0.7);
+      const h = { root: new THREE.Group() };
+      h.hips = new THREE.Group(); h.hips.position.y = 0.99; h.root.add(h.hips);
+      h.spine = new THREE.Group(); h.hips.add(h.spine);
+      addMesh(HG.torso, top, h.spine);
+      if (o.coat) addMesh(HG.coat, top, h.hips);
+      h.neck = new THREE.Group(); h.neck.position.y = 0.53; h.spine.add(h.neck);
+      addMesh(HG.neck, o.neck ? stdMat(o.neck, 0.7) : skin, h.neck, 0, 0.03, 0);
+      h.head = new THREE.Group(); h.head.position.y = 0.17; h.neck.add(h.head);
+      addMesh(HG.head, skin, h.head);
+      if (o.hair != null) addMesh(HG.hair, stdMat(o.hair, 0.9), h.head, 0, 0.012, 0.008);
+      for (const [side, n] of [[-1, 'L'], [1, 'R']]) {         // side +1 = 오른쪽(+x)
+        const hip = new THREE.Group(); hip.position.set(side * 0.09, -0.03, 0); h.hips.add(hip);
+        addMesh(HG.thigh, bottom, hip);
+        const knee = new THREE.Group(); knee.position.y = -0.45; hip.add(knee);
+        addMesh(HG.shin, bottom, knee);
+        const ankle = new THREE.Group(); ankle.position.y = -0.45; knee.add(ankle);
+        addMesh(HG.foot, shoes, ankle);
+        const sh = new THREE.Group(); sh.position.set(side * 0.2, 0.44, 0); h.spine.add(sh);
+        addMesh(HG.upperArm, sleeve, sh);
+        const el = new THREE.Group(); el.position.y = -0.3; sh.add(el);
+        addMesh(HG.forearm, sleeve, el);
+        h['hand' + n] = addMesh(HG.hand, hands, el, 0, -0.29, 0);
+        h['hip' + n] = hip; h['knee' + n] = knee; h['sh' + n] = sh; h['el' + n] = el;
+      }
+      return h;
+    }
+
+    // 자세(포즈): 관절마다 [x, y, z] 회전값. 부드럽게 따라가도록 보간한다
+    const _e = new THREE.Euler(), _q = new THREE.Quaternion();
+    function applyPose(h, pose, k) {
+      for (const key in pose) {
+        _q.setFromEuler(_e.set(...pose[key]));
+        h[key].quaternion.slerp(_q, k);
+      }
+    }
+    function gaitPose(ph, a) {                               // 걷기·달리기
+      const s = Math.sin(ph), c = Math.cos(ph);
+      return {
+        hipL: [s * a.leg, 0, 0], hipR: [-s * a.leg, 0, 0],
+        kneeL: [-Math.max(0, -c) * a.knee - 0.05, 0, 0], kneeR: [-Math.max(0, c) * a.knee - 0.05, 0, 0],
+        shL: [-s * a.arm, 0, -0.08], shR: [s * a.arm, 0, 0.08],
+        elL: [a.elbow, 0, 0], elR: [a.elbow, 0, 0],
+        spine: [-a.lean, 0, 0], head: [a.lean * 0.5, 0, 0],
+      };
+    }
+    const idlePose = (t, look = 0) => {
+      const b = Math.sin(t * 1.6) * 0.02;
+      return { hipL: [0, 0, 0], hipR: [0, 0, 0], kneeL: [0, 0, 0], kneeR: [0, 0, 0],
+               shL: [0.05, 0, -0.1 - b], shR: [0.05, 0, 0.1 + b], elL: [0.15, 0, 0], elR: [0.15, 0, 0],
+               spine: [b, 0, 0], head: [look, 0, 0] };
+    };
+    const SIT_POSE = { hipL: [1.5, 0, -0.08], hipR: [1.5, 0, 0.08], kneeL: [-1.5, 0, 0], kneeR: [-1.5, 0, 0],
+                       shL: [0.4, 0, -0.1], shR: [0.4, 0, 0.1], elL: [0.9, 0, 0], elR: [0.9, 0, 0], spine: [0.05, 0, 0], head: [0.25, 0, 0] };
+    const SWING_POSE = { hipL: [0.55, 0, -0.05], kneeL: [-1.1, 0, 0], hipR: [0.15, 0, 0.05], kneeR: [-0.35, 0, 0],
+                         shL: [0.3, 0, -0.9], shR: [0.3, 0, 0.9], elL: [0.5, 0, 0], elR: [0.5, 0, 0], spine: [-0.1, 0, 0], head: [0.15, 0, 0] };
+    const JUMP_POSE = { hipL: [0.9, 0, 0], kneeL: [-1.6, 0, 0], hipR: [0.3, 0, 0], kneeR: [-0.9, 0, 0],
+                        shL: [-0.4, 0, -1.3], shR: [-0.4, 0, 1.3], elL: [0.6, 0, 0], elR: [0.6, 0, 0], spine: [-0.15, 0, 0], head: [0.2, 0, 0] };
+    const FALL_POSE = { hipL: [0.3, 0, -0.25], kneeL: [-0.6, 0, 0], hipR: [-0.2, 0, 0.25], kneeR: [-0.5, 0, 0],
+                        shL: [0.2, 0, -1.4], shR: [0.2, 0, 1.4], elL: [0.3, 0, 0], elR: [0.3, 0, 0], spine: [-0.25, 0, 0], head: [0.35, 0, 0] };
+
+    // ── 보행자: 겨울 옷차림의 관광객과 시민 ─────────────────
+    const SKIN = [0xf1c7a5, 0xd9a27e, 0xa86f4c, 0x6b4430, 0xe8b896];
+    const COATS = [0x1d2330, 0x2b2b2b, 0x5a5f66, 0x8a6a45, 0x7a1f25, 0x2f4a3a, 0x3a3f73, 0xb0b0b0];
+    const PANTS = [0x22304a, 0x1a1a1a, 0x3b3b40, 0x4a4038];
+    const HAIR = [0x1a1410, 0x3b2a1e, 0x6b4a2e, 0xc9a36a, 0x2a2a2a];
+    const SHOES = [0x111111, 0x3b2a20, 0xdddddd];
+    function randomPerson() {
+      const h = makeHuman({ skin: pick(SKIN), top: pick(COATS), bottom: pick(PANTS), shoes: pick(SHOES), hair: pick(HAIR), coat: rand() < 0.5 });
+      h.root.scale.setScalar(range(0.92, 1.06));
+      scene.add(h.root);
+      return h;
+    }
+    const walkers = [];
+    for (let i = 0; i < 26; i++) {
+      const h = randomPerson();
+      let a, b;
+      if (rand() < 0.6) {                                    // 브로드웨이 광장을 따라 걷기
+        const [zA, zB] = rand() < 0.5 ? [-176, -70] : [12, 116];
+        const z1 = range(zA, zB - 30), z2 = Math.min(zB, z1 + range(30, 80)), o = range(-8, 8);
+        a = new THREE.Vector3(bx(z1) + o, 0, z1); b = new THREE.Vector3(bx(z2) + o, 0, z2);
+      } else {                                               // 7번가 인도
+        const x = (rand() < 0.5 ? -1 : 1) * range(11.2, 14.2), z1 = range(-280, 180);
+        a = new THREE.Vector3(x, 0, z1); b = new THREE.Vector3(x, 0, z1 + range(30, 90));
+      }
+      if (rand() < 0.5) [a, b] = [b, a];
+      h.root.position.copy(a).lerp(b, rand());
+      walkers.push({ h, a, b, speed: range(1.1, 1.6), phase: rand() * 6 });
+    }
+    const standers = [];
+    for (let i = 0; i < 9; i++) {                            // 전광판을 올려다보는 관광객
+      const h = randomPerson();
+      const z = pick([range(-175, -75), range(15, 115)]);
+      h.root.position.set(bx(z) + range(-8, 8), 0, z);
+      h.root.rotation.y = rand() * Math.PI * 2;
+      standers.push({ h, look: range(0.25, 0.55), t0: rand() * 10 });
+    }
+    for (let i = 0; i < 7; i++) {                            // TKTS 계단에 앉은 사람들 (남쪽을 바라봄)
+      const h = randomPerson();
+      const step = Math.floor(rand() * 9), seatTop = (step + 1) * 0.5, front = -150 - step * 1.8;
+      h.root.position.set(range(-24, -17), seatTop - 0.89, front - 0.3);
+      h.root.rotation.y = Math.PI;
+      applyPose(h, SIT_POSE, 1);
+    }
+
+    // ── 주인공: 빨강·파랑 슈트의 웹스윙 히어로 (실제 사람 비율) ──
+    const RED = 0xb3121f, BLUE = 0x1c3a9e;
+    const player = new THREE.Group();
+    const tilt = new THREE.Group(); tilt.position.y = 1.0; player.add(tilt);   // 몸 기울이기용 (골반 높이 중심)
+    const hero = makeHuman({ skin: RED, top: RED, sleeve: RED, hands: RED, bottom: BLUE, shoes: RED, hair: null });
+    hero.root.position.y = -1.0;
+    tilt.add(hero.root);
+    // 빛나는 고글 (눈 부분)
+    addMesh(new THREE.CylinderGeometry(0.112, 0.112, 0.04, 20, 1, true, Math.PI - 0.85, 1.7).scale(0.9, 1, 1),
+      new THREE.MeshBasicMaterial({ color: 0x7ff0ff, side: THREE.DoubleSide }), hero.head, 0, 0.015, 0);
+    // 파란 벨트 · 가슴 육각 문양
+    addMesh(new THREE.CylinderGeometry(0.172, 0.172, 0.06, 20).scale(1, 1, 0.64), stdMat(BLUE, 0.5), hero.spine, 0, 0.0, 0);
+    addMesh(new THREE.CircleGeometry(0.06, 6), stdMat(BLUE, 0.5), hero.spine, 0, 0.32, -0.112).rotation.y = Math.PI;
+    hero.root.traverse(o => { if (o.isMesh) o.castShadow = true; });
+    scene.add(player);
+
+    // 거미줄 (얇은 원기둥을 손 → 붙은 지점까지 늘림)
+    const web = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 1, 6, 1, true), new THREE.MeshBasicMaterial({ color: 0xf0f4ff }));
+    web.visible = false; web.frustumCulled = false;
+    scene.add(web);
+    function setSegment(mesh, a, b) {
+      const dir = b.clone().sub(a), len = dir.length();
+      mesh.position.copy(a).add(b).multiplyScalar(0.5);
+      mesh.quaternion.setFromUnitVectors(UP, dir.divideScalar(len));
+      mesh.scale.set(1, len, 1);
+    }
+
+    // ── 체크포인트 링 6개 (광장 위 하늘을 따라) ─────────────
+    const RING_SPOTS = [[-6, 26, -115], [-18, 36, -70], [4, 44, -25], [22, 52, 25], [16, 66, 58], [0, 48, 150]];
+    const ringGeo = new THREE.TorusGeometry(5, 0.35, 12, 48);
+    const rings = RING_SPOTS.map(([x, y, z]) => {
+      const m = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: 0x39d8ff, transparent: true }));
+      m.position.set(x, y, z);
+      scene.add(m);
+      return { m, got: false };
+    });
+
+    // ════════════════ 3단계: 움직임 ════════════════
+    const GRAVITY = 30, MAX_SPEED = 60, R = 0.5;
+    const START = { pos: new THREE.Vector3(-28, 0, -135), yaw: Math.PI };   // 더피 스퀘어에서 남쪽(원 타임스퀘어 방향)을 바라봄
+    const vel = new THREE.Vector3(), prevPos = new THREE.Vector3();
+    const swing = { active: false, anchor: new THREE.Vector3(), length: 0 };
+    let yaw = START.yaw, grounded = true, runPhase = 0, missTimer = 0;
+    const missPoint = new THREE.Vector3();
+    player.position.copy(START.pos);
+
+    const forwardVec = () => new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
+    const rightVec = () => new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
+
+    // 점에서 빌딩 다각형의 가장 가까운 벽 찾기
+    function nearestEdge(b, x, z) {
+      let inside = false, best = Infinity, px = 0, pz = 0, nx = 0, nz = 0;
+      for (const e of b.edges) {
+        if ((e.az > z) !== (e.bz > z) && x < (e.bx - e.ax) * (z - e.az) / (e.bz - e.az) + e.ax) inside = !inside;
+        const dx = e.bx - e.ax, dz = e.bz - e.az;
+        const t = clamp(((x - e.ax) * dx + (z - e.az) * dz) / (dx * dx + dz * dz), 0, 1);
+        const qx = e.ax + dx * t, qz = e.az + dz * t, d = Math.hypot(x - qx, z - qz);
+        if (d < best) { best = d; px = qx; pz = qz; nx = e.nx; nz = e.nz; }
+      }
+      return { inside, dist: best, px, pz, nx, nz };
+    }
+
+    // 충돌: 옥상 착지 · 벽 밀어내기 · 계단 · 바닥
+    function collide() {
+      const p = player.position;
+      grounded = false;
+      for (const b of buildings) {
+        if (p.x < b.minX - R || p.x > b.maxX + R || p.z < b.minZ - R || p.z > b.maxZ + R || p.y >= b.top) continue;
+        const info = nearestEdge(b, p.x, p.z);
+        if (!info.inside && info.dist >= R) continue;
+        if (prevPos.y >= b.top - 0.05) {                     // 위에서 내려옴 → 옥상에 착지
+          p.y = b.top; if (vel.y < 0) vel.y = 0; grounded = true; continue;
+        }
+        let nx = info.nx, nz = info.nz;                      // 옆에서 부딪힘 → 벽 밖으로
+        if (!info.inside && info.dist > 1e-6) { nx = (p.x - info.px) / info.dist; nz = (p.z - info.pz) / info.dist; }
+        p.x = info.px + nx * R; p.z = info.pz + nz * R;
+        const vn = vel.x * nx + vel.z * nz;
+        if (vn < 0) { vel.x -= nx * vn * 1.15; vel.z -= nz * vn * 1.15; }
+      }
+      for (const s of solids) {
+        if (p.x < s.minX || p.x > s.maxX || p.z < s.minZ || p.z > s.maxZ || p.y >= s.top) continue;
+        if (prevPos.y >= s.top - 0.6) { p.y = s.top; if (vel.y < 0) vel.y = 0; grounded = true; }   // 계단은 한 칸씩 올라감
+        else {
+          const pushes = [[p.x - s.minX, 'x', s.minX], [s.maxX - p.x, 'x', s.maxX], [p.z - s.minZ, 'z', s.minZ], [s.maxZ - p.z, 'z', s.maxZ]]
+            .sort((a, b) => a[0] - b[0])[0];
+          p[pushes[1]] = pushes[2]; vel[pushes[1]] = 0;
+        }
+      }
+      if (p.y <= 0) { p.y = 0; if (vel.y < 0) vel.y = 0; grounded = true; }
+      p.x = clamp(p.x, -185, 185);
+      p.z = clamp(p.z, -310, 250);
+    }
+
+    // ════════════════ 4단계: 상호작용 ════════════════
+    const keys = { up: false, down: false, left: false, right: false };
+    const KEYMAP = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' };
+    const timer = { started: false, done: false, t: 0 };
+
+    addEventListener('keydown', e => {
+      if (KEYMAP[e.key]) { keys[KEYMAP[e.key]] = true; e.preventDefault(); timer.started = true; }
+      if (e.key === 'Shift' && !e.repeat) shootWeb();
+      if ((e.key === 'r' || e.key === 'R') && !e.repeat) resetGame();
+    });
+    addEventListener('keyup', e => {
+      if (KEYMAP[e.key]) keys[KEYMAP[e.key]] = false;
+      if (e.key === 'Shift') releaseSwing(true);
+    });
+    addEventListener('blur', () => { for (const k in keys) keys[k] = false; releaseSwing(false); });
+
+    // 거미줄 붙일 곳 찾기: 앞·위·옆을 섞은 여러 방향으로 빌딩을 찾고, 높고 적당히 먼 곳을 고른다
+    const raycaster = new THREE.Raycaster();
+    const RAY_DIRS = [[1, 1.2, 0.8], [1, 0.9, 1.3], [1, 1.6, 0.5], [0.6, 1.8, 1.0], [1.3, 1.0, 0.3], [1, 1.3, 0]];
+    function chooseAnchor() {
+      const fwd = forwardVec(), right = rightVec();
+      const origin = player.position.clone().addScaledVector(UP, 1.6);
+      // ← 또는 →를 누르고 있으면 그쪽 빌딩을 우선
+      const sides = keys.left && !keys.right ? [-1] : keys.right && !keys.left ? [1] : [-1, 1];
+      let best = null, bestScore = -Infinity;
+      for (const side of sides) for (const [f, u, s] of RAY_DIRS) {
+        const dir = fwd.clone().multiplyScalar(f).addScaledVector(UP, u).addScaledVector(right, s * side).normalize();
+        raycaster.set(origin, dir);
+        raycaster.far = 110;
+        const hit = raycaster.intersectObjects(buildingMeshes, false)[0];
+        if (!hit || hit.distance < 6) continue;
+        const rise = hit.point.y - origin.y;
+        if (rise < 4) continue;
+        const score = rise * 0.6 - Math.abs(hit.distance - 35) * 0.5 + f * 4;
+        if (score > bestScore) { bestScore = score; best = hit.point.clone(); }
+      }
+      return best;
+    }
+
+    function shootWeb() {
+      timer.started = true;
+      if (swing.active) return;
+      const anchor = chooseAnchor();
+      if (anchor) {
+        swing.active = true;
+        swing.anchor.copy(anchor);
+        swing.length = player.position.distanceTo(anchor) * 0.97;
+        if (grounded) { vel.y = Math.max(vel.y, 13); grounded = false; }   // 땅에서 쏘면 몸이 튀어 오름
+      } else {                                                 // 붙을 빌딩이 없음 → 거미줄이 허공으로 빗나감
+        missTimer = 0.18;
+        missPoint.copy(player.position).addScaledVector(forwardVec(), 25).addScaledVector(UP, 30);
+      }
+    }
+
+    function releaseSwing(boost) {
+      if (!swing.active) return;
+      swing.active = false;
+      if (boost) {                                             // 놓는 순간 앞·위로 살짝 튀어 나감
+        const dir = vel.clone().setY(0);
+        if (dir.lengthSq() > 0.01) vel.addScaledVector(dir.normalize(), 4);
+        vel.y += 7;
+      }
+    }
+
+    function updatePlayer(dt) {
+      prevPos.copy(player.position);
+      const turn = (keys.left ? 1 : 0) - (keys.right ? 1 : 0);
+
+      if (grounded && !swing.active) {                       // 땅: 달리기
+        yaw += turn * 2.6 * dt;
+        const f = forwardVec(), target = keys.up ? 13 : keys.down ? -5 : 0, k = Math.min(1, dt * 8);
+        vel.x += (f.x * target - vel.x) * k;
+        vel.z += (f.z * target - vel.z) * k;
+      } else {                                               // 공중: 방향 전환 + 진행 방향도 같이 꺾음
+        yaw += turn * 1.9 * dt;
+        vel.applyAxisAngle(UP, turn * 1.4 * dt);
+        const f = forwardVec();
+        if (swing.active) {
+          if (keys.up) swing.length = Math.max(5, swing.length - 12 * dt);     // ↑ 줄 당기기
+          if (keys.down) swing.length = Math.min(110, swing.length + 12 * dt); // ↓ 줄 늘이기
+          const rope = player.position.clone().sub(swing.anchor).normalize();
+          vel.addScaledVector(f.addScaledVector(rope, -f.dot(rope)), 9 * dt);   // 앞으로 흔들기(펌프)
+        } else {
+          if (keys.up) vel.addScaledVector(f, 7 * dt);
+          if (keys.down) { vel.x *= 1 - 1.5 * dt; vel.z *= 1 - 1.5 * dt; }
+        }
+      }
+
+      vel.y -= GRAVITY * dt;                                 // 중력
+      if (!grounded) vel.multiplyScalar(1 - 0.02 * dt);      // 공기 저항
+      player.position.addScaledVector(vel, dt);
+
+      if (swing.active) {                                    // 거미줄 길이 제한 → 진자 운동
+        const toP = player.position.clone().sub(swing.anchor);
+        const dist = toP.length();
+        if (dist > swing.length) {
+          toP.divideScalar(dist);
+          player.position.copy(swing.anchor).addScaledVector(toP, swing.length);
+          const out = vel.dot(toP);
+          if (out > 0) vel.addScaledVector(toP, -out);
+        }
+      }
+      if (vel.length() > MAX_SPEED) vel.setLength(MAX_SPEED);
+      collide();
+      player.rotation.y = yaw;
+    }
+
+    // ── 히어로 자세 (달리기 · 스윙 · 점프 · 낙하) ────────────
+    const v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), q1 = new THREE.Quaternion(), q2 = new THREE.Quaternion();
+    const IDENTITY = new THREE.Quaternion();
+    let aimSide = 1;
+    function updateHeroPose(dt, t) {
+      const k = 1 - Math.exp(-dt * 10);
+      const hSpeed = Math.hypot(vel.x, vel.z);
+      const turn = (keys.left ? 1 : 0) - (keys.right ? 1 : 0);
+      let lean = 0;
+      if (swing.active) {
+        applyPose(hero, SWING_POSE, k);
+        // 거미줄 쪽 팔을 붙은 지점으로 뻗기
+        aimSide = Math.sign(v1.copy(swing.anchor).sub(player.position).dot(rightVec())) || 1;
+        const sh = aimSide > 0 ? hero.shR : hero.shL, el = aimSide > 0 ? hero.elR : hero.elL;
+        sh.getWorldPosition(v1);
+        v2.copy(swing.anchor).sub(v1).normalize();
+        sh.parent.getWorldQuaternion(q1).invert();
+        q2.setFromUnitVectors(DOWN, v2.applyQuaternion(q1));
+        sh.quaternion.slerp(q2, Math.min(1, k * 2));
+        el.quaternion.slerp(IDENTITY, k);
+        lean = -0.25;
+      } else if (grounded) {
+        if (hSpeed > 0.8) {
+          runPhase += dt * hSpeed * 1.4;
+          applyPose(hero, gaitPose(runPhase, { leg: 0.85, knee: 1.3, arm: 0.8, elbow: 1.4, lean: 0.22 }), Math.min(1, k * 1.5));
+        } else applyPose(hero, idlePose(t), k);
+      } else {
+        applyPose(hero, vel.y > 0 ? JUMP_POSE : FALL_POSE, k);
+        lean = -clamp(hSpeed / 50, 0, 1) * 0.5;
+      }
+      _q.setFromEuler(_e.set(lean, 0, grounded ? 0 : -turn * 0.35));
+      tilt.quaternion.slerp(_q, k);
+    }
+
+    function updateWeb(dt) {
+      if (swing.active) {
+        (aimSide > 0 ? hero.handR : hero.handL).getWorldPosition(v1);
+        setSegment(web, v1.clone(), swing.anchor);
+        web.visible = true;
+      } else if (missTimer > 0) {
+        missTimer -= dt;
+        hero.handR.getWorldPosition(v1);
+        setSegment(web, v1.clone(), v1.clone().lerp(missPoint, 1 - missTimer / 0.18));
+        web.visible = true;
+      } else web.visible = false;
+    }
+
+    // ── 도시 움직임: 신호 · 차량 · 보행자 · 증기 · 공 ──────────
+    let lastSig = '';
+    function updateTraffic(t, dt) {
+      const aveState = sigState('AVE', t), stState = sigState('ST', t);
+      if (aveState + stState !== lastSig) {                   // 신호가 바뀔 때만 불 색을 갱신
+        lastSig = aveState + stState;
+        const idx = { red: 0, yellow: 1, green: 2 };
+        lampInfo.forEach((l, i) => {
+          const on = idx[l.axis === 'AVE' ? aveState : stState] === l.i;
+          signalLamps.setColorAt(i, on ? LAMP_ON[l.i] : LAMP_OFF);
+        });
+        signalLamps.instanceColor.needsUpdate = true;
+      }
+      for (const v of vehicles) {
+        const p = v.obj.position;
+        let target = v.maxSpeed;
+        const state = v.axis === 'AVE' ? aveState : stState;
+        if (state !== 'green') {                              // 빨간불·노란불이면 정지선 앞에서 멈춤
+          const minD = state === 'yellow' ? 2.5 : 0;
+          if (v.axis === 'AVE') {
+            for (const s of STREETS) {
+              const d = (s.z - s.half - 3.5) - (p.z + v.half);
+              if (d > minD && d < 12) target = 0;
+            }
+          } else {
+            const dir = v.fwd.x, d = (-dir * (AVE_HALF + 3.5) - (p.x + dir * v.half)) * dir;
+            if (d > minD && d < 12) target = 0;
+          }
+        }
+        for (const o of vehicles) {                           // 앞차와 거리 유지
+          if (o === v || o.laneKey !== v.laneKey) continue;
+          const ahead = (o.obj.position.x - p.x) * v.fwd.x + (o.obj.position.z - p.z) * v.fwd.z;
+          if (ahead <= 0) continue;
+          const gap = ahead - v.half - o.half;
+          if (gap < 3) target = 0;
+          else if (gap < 10) target = Math.min(target, o.speed);
+        }
+        v.speed += (target - v.speed) * Math.min(1, dt * (target < v.speed ? 3 : 1.2));
+        p.addScaledVector(v.fwd, v.speed * dt);
+        if (v.axis === 'AVE' && p.z > 250) p.z -= 560;        // 도시 끝 → 반대편에서 다시 등장
+        if (v.axis === 'ST' && p.x * v.fwd.x > 185) p.x -= v.fwd.x * 370;
+      }
+    }
+
+    const WALK = { leg: 0.42, knee: 0.6, arm: 0.35, elbow: 0.25, lean: 0.03 };
+    function updatePeople(dt, t) {
+      for (const w of walkers) {
+        const p = w.h.root.position, dx = w.b.x - p.x, dz = w.b.z - p.z, d = Math.hypot(dx, dz);
+        if (d < 0.5) { [w.a, w.b] = [w.b, w.a]; continue; }  // 끝에 닿으면 되돌아감
+        p.x += dx / d * w.speed * dt; p.z += dz / d * w.speed * dt;
+        w.h.root.rotation.y = Math.atan2(-dx, -dz);
+        w.phase += dt * w.speed * 4.5;
+        applyPose(w.h, gaitPose(w.phase, WALK), 1);
+      }
+      for (const s of standers) applyPose(s.h, idlePose(t + s.t0, s.look), 0.1);
+    }
+
+    function updateSteam(dt) {
+      for (const sp of puffs) {
+        sp.userData.age += dt;
+        if (sp.userData.age > 3) sp.userData.age -= 3;
+        const a = sp.userData.age;
+        sp.position.set(STEAM_POS.x + Math.sin(a * 2) * 0.3 + a * 0.4, 2.2 + a * 3.5, STEAM_POS.z);
+        sp.scale.setScalar(0.8 + a * 1.6);
+        sp.material.opacity = 0.55 * (1 - a / 3);
+      }
+    }
+
+    // ── 링 통과 · 시간 · 화면 표시 ─────────────────────────
+    const hud = document.getElementById('hud'), msg = document.getElementById('msg');
+    let msgTimer = 0;
+    function showMsg(text, sec = 2.5) { msg.innerHTML = text; msg.style.opacity = 1; msgTimer = sec; }
+    const fmtTime = s => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, '0')}`;
+
+    function updateRings(dt) {
+      const c = v1.copy(player.position).addScaledVector(UP, 1);
+      for (const r of rings) {
+        if (r.got) {
+          r.m.scale.multiplyScalar(1 + dt * 0.8);
+          r.m.material.opacity = Math.max(0, r.m.material.opacity - dt);
+          r.m.visible = r.m.material.opacity > 0;
+          continue;
+        }
+        r.m.rotation.z += dt * 0.6;
+        if (Math.abs(c.z - r.m.position.z) < 1.8 && Math.hypot(c.x - r.m.position.x, c.y - r.m.position.y) < 5.3) {
+          r.got = true;
+          r.m.material.color.set(0x5dff8a);
+          const n = rings.filter(x => x.got).length;
+          if (n === rings.length) { timer.done = true; showMsg(`완주! 🎉<br>기록 ${fmtTime(timer.t)}<br><small>R 키로 다시 도전</small>`, 6); }
+          else showMsg(`링 ${n} / ${rings.length}`, 1.2);
+        }
+      }
+    }
+
+    function updateHUD() {
+      const kmh = Math.round(vel.length() * 3.6);
+      const got = rings.filter(r => r.got).length;
+      hud.innerHTML =
+        `높이 <b>${player.position.y.toFixed(0)} m</b><br>` +
+        `속도 <b>${kmh} km/h</b><br>` +
+        `거미줄 <b>${swing.active ? '연결됨' : '—'}</b><br>` +
+        `링 <b>${got} / ${rings.length}</b><br>` +
+        `시간 <b>${fmtTime(timer.t)}</b>`;
+    }
+
+    function resetGame() {
+      player.position.copy(START.pos);
+      vel.set(0, 0, 0);
+      yaw = START.yaw;
+      swing.active = false;
+      grounded = true;
+      rings.forEach(r => { r.got = false; r.m.visible = true; r.m.scale.setScalar(1); r.m.material.opacity = 1; r.m.material.color.set(0x39d8ff); });
+      Object.assign(timer, { started: false, done: false, t: 0 });
+      updateCamera(1, true);
+      showMsg('Shift를 눌러 거미줄을 쏘고<br>파란 링 6개를 통과하세요!', 3.5);
+    }
+
+    // ── 3인칭 카메라: 빌딩에 가리지 않게, 빠르면 멀어지고 흔들림 ──
+    const camRay = new THREE.Raycaster();
+    function updateCamera(dt, snap = false) {
+      const speed = vel.length();
+      const pull = 1 + Math.min(speed / 45, 1) * 0.7;
+      const fwd = forwardVec();
+      const head = player.position.clone().addScaledVector(UP, 1.6);
+      const desired = head.clone().addScaledVector(fwd, -7.5 * pull).addScaledVector(UP, 1.6 * pull + 0.6);
+      const toCam = desired.clone().sub(head), dist = toCam.length();
+      toCam.divideScalar(dist);
+      camRay.set(head, toCam); camRay.far = dist;
+      const hit = camRay.intersectObjects(buildingMeshes, false)[0];
+      if (hit) desired.copy(head).addScaledVector(toCam, Math.max(1.5, hit.distance - 0.6));
+      if (snap) camera.position.copy(desired);
+      else camera.position.lerp(desired, 1 - Math.exp(-dt * 6));
+      camera.position.y = Math.max(camera.position.y, 0.8);
+      if (speed > 35) {
+        const s = (speed - 35) * 0.004;
+        camera.position.x += (Math.random() - 0.5) * s;
+        camera.position.y += (Math.random() - 0.5) * s;
+      }
+      camera.lookAt(head.addScaledVector(fwd, 4));
+      const fov = 65 + Math.min(speed / 60, 1) * 15;          // 빠를수록 시야가 넓어짐
+      if (Math.abs(camera.fov - fov) > 0.1) { camera.fov += (fov - camera.fov) * 0.1; camera.updateProjectionMatrix(); }
+    }
+
+    // ── 화면 크기 대응 · 렌더 루프 ───────────────────────
+    addEventListener('resize', () => {
+      camera.aspect = innerWidth / innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(innerWidth, innerHeight);
+      composer.setSize(innerWidth, innerHeight);
+    });
+
+    resetGame();
+    const clock = new THREE.Clock();
+    let screenTimer = 0;
+    renderer.setAnimationLoop(() => {
+      const dt = Math.min(clock.getDelta(), 1 / 30);
+      const t = clock.elapsedTime;
+
+      updatePlayer(dt);
+      updateHeroPose(dt, t);
+      updateWeb(dt);
+      updateRings(dt);
+      updateTraffic(t, dt);
+      updatePeople(dt, t);
+      updateSteam(dt);
+
+      screenTimer += dt;
+      if (screenTimer > 1 / 20) { screenTimer = 0; updateScreens(t); }
+      const blink = (t % 1.6) < 0.5;
+      antennaTips.forEach(tip => (tip.visible = blink));
+      if (nyBall) nyBall.rotation.y += dt * 0.4;
+
+      if (timer.started && !timer.done) timer.t += dt;
+      if (msgTimer > 0 && (msgTimer -= dt) <= 0) msg.style.opacity = 0;
+
+      moon.position.copy(player.position).add(MOON_OFFSET);
+      moon.target.position.copy(player.position);
+      updateCamera(dt);
+      updateHUD();
+      composer.render();
+    });
+  </script>
+</body>
+</html>
