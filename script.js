@@ -67,3 +67,26 @@ form.addEventListener('submit', e => {
 });
 
 render();
+
+// 상단 메뉴: 지금 보고 있는 영역(소개 · 작품 · 방명록) 표시
+const navLinks = [...document.querySelectorAll('.site-nav ul a')];
+const navTargets = navLinks.map(a => document.querySelector(a.getAttribute('href')));
+
+function markCurrentNav() {
+  let idx = 0;
+  navTargets.forEach((el, i) => {
+    if (el && el.getBoundingClientRect().top <= 120) idx = i;
+  });
+  // 맨 아래까지 내리면 마지막 메뉴(방명록)
+  if (window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 2) {
+    idx = navLinks.length - 1;
+  }
+  navLinks.forEach((a, i) => {
+    a.classList.toggle('current', i === idx);
+    if (i === idx) a.setAttribute('aria-current', 'location');
+    else a.removeAttribute('aria-current');
+  });
+}
+addEventListener('scroll', markCurrentNav, { passive: true });
+addEventListener('resize', markCurrentNav);
+markCurrentNav();
